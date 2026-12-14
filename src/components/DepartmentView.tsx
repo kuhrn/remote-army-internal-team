@@ -2,6 +2,7 @@ import type { Department } from '../lib/types';
 import { useApp } from '../lib/context';
 import { todayStats } from '../lib/stats';
 import Kpis from './Kpis';
+import SocialAnalytics from './SocialAnalytics';
 import Tasks from './Tasks';
 import Reports from './Reports';
 import Templates from './Templates';
@@ -24,6 +25,7 @@ export default function DepartmentView({ dept }: { dept: Department }) {
         </p>
       </div>
       <Kpis dept={dept} />
+      {dept.slug === 'marketing' && <SocialAnalytics />}
       <div className="dept-grid">
         <Tasks dept={dept} />
         <div className="stack-lg">

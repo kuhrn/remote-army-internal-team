@@ -9,7 +9,8 @@
     "preview": "vite preview",
     "test:db": "node tests/db.test.mjs",
     "test:calendar": "node tests/calendar-sync.test.ts",
-    "test": "npm run test:db && npm run test:calendar"
+    "test": "npm run test:db && npm run test:calendar && npm run test:social",
+    "test:social": "node tests/social-sync.test.ts"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.49.0",

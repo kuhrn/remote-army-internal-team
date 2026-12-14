@@ -23,6 +23,7 @@ await db.exec(readFileSync(new URL('0004_handoffs_inbox_owner_tags.sql', root), 
 await db.exec(readFileSync(new URL('0005_addon_seed.sql', root), 'utf8'));
 await db.exec(readFileSync(new URL('0006_role_names.sql', root), 'utf8'));
 await db.exec(readFileSync(new URL('0007_calendar_sync.sql', root), 'utf8'));
+await db.exec(readFileSync(new URL('0008_social_analytics.sql', root), 'utf8'));
 await db.exec(`grant select, insert, update, delete on all tables in schema public to authenticated, anon;`);
 
 const ids = {
@@ -276,5 +277,50 @@ await db.query(`delete from calendar_connections where user_id = $1`, [ids.kern]
 ok((await slugs('kern')).length === 3, 'Kern (full access) is never blocked, even without a calendar');
 const evTask = (await as('kern', `insert into tasks (department_id, title, calendar_event_id) values ($1, '[Mark] Call Acme', 'gev-1') returning id`, [D.lg])).rows[0];
 ok(!!(await fails('kern', `insert into tasks (department_id, title, calendar_event_id) values ($1, 'dup', 'gev-1')`, [D.lg])) && !!evTask, 'each calendar event makes at most one task');
+
+console.log('Social Analytics');
+await db.exec(`reset role`);
+// Start from a known state: Kai heads Marketing with a connected calendar; Mark heads Lead Generation.
+await db.query(`update profiles set role = 'head', active = true where id in ($1, $2)`, [ids.kai, ids.mark]);
+await db.query(`insert into department_heads (department_id, user_id) values ($1, $2) on conflict do nothing`, [D.mkt, ids.kai]);
+await db.query(`insert into calendar_connections (user_id, google_email, calendar_confirmed) values ($1, 'kai@g', true)
+                on conflict (user_id) do update set status = 'connected'`, [ids.kai]);
+const acct = async (p) => (await db.query(`select id from social_accounts where platform = $1`, [p])).rows[0].id;
+const FB = await acct('facebook'), IG = await acct('instagram');
+ok((await as('kai', `select platform, status from social_accounts order by sort_order`)).rows.map((r) => `${r.platform}:${r.status}`).join(',')
+  === 'facebook:not_connected,instagram:not_connected,linkedin:pending_approval,tiktok:pending_approval', 'four accounts; LinkedIn and TikTok start as waiting for approval');
+ok((await as('mark', `select count(*)::int n from social_accounts`)).rows[0].n === 0, 'Mark (not Marketing) cannot see Social Analytics');
+ok(!!(await fails('mark', `insert into social_leads (date, platform, lead_name_or_company) values (current_date, 'facebook', 'x')`)), 'Mark cannot add leads');
+ok((await as('kern', `select count(*)::int n from social_accounts`)).rows[0].n === 4, 'Kern sees all accounts');
+
+await as('kai', `insert into social_daily_metrics (account_id, date, followers, reach, views, engagements, source) values ($1, '2026-12-07', 1200, 900, 2400, 130, 'manual')`, [FB]);
+const m1 = (await db.query(`select entered_by, superseded from social_daily_metrics where account_id = $1 and source = 'manual'`, [FB])).rows[0];
+ok(m1.entered_by === ids.kai && m1.superseded === false, 'manual weekly numbers record who entered them');
+ok(!!(await fails('kai', `insert into social_daily_metrics (account_id, date, followers, source) values ($1, '2026-12-08', 5, 'api')`, [FB])), 'people cannot write rows marked as API data');
+ok((await fails('kai', `update social_accounts set status = 'connected' where id = $1`, [FB])) === 'no-rows', 'Kai cannot change a connection status');
+// The server (service role) writes API data for the same date: the manual row is kept but superseded.
+await db.query(`insert into social_daily_metrics (account_id, date, followers, reach, source) values ($1, '2026-12-07', 1210, 950, 'api')`, [FB]);
+const rows = (await db.query(`select source, superseded from social_daily_metrics where account_id = $1 and date = '2026-12-07' order by source`, [FB])).rows;
+ok(rows.length === 2 && rows.find((r) => r.source === 'api').superseded === false && rows.find((r) => r.source === 'manual').superseded === true, 'API data wins: the manual row for that date is kept but marked superseded');
+await as('kai', `insert into social_daily_metrics (account_id, date, followers, source) values ($1, '2026-12-07', 1, 'csv')`, [FB]);
+ok((await db.query(`select superseded from social_daily_metrics where account_id = $1 and source = 'csv'`, [FB])).rows[0].superseded === true, 'a CSV row added after API data arrives superseded');
+ok(!!(await fails('kern', `insert into social_daily_metrics (account_id, date, source) values ($1, '2026-12-07', 'manual')`, [FB])), 'one row per account, date and source (re-entering updates instead of duplicating)');
+ok((await fails('kai', `delete from social_daily_metrics where source = 'api'`)) === 'no-rows', 'people cannot delete API data');
+
+await db.query(`insert into social_posts (account_id, external_post_id, posted_at, caption_excerpt, source) values ($1, 'ig-1', now(), 'From the API', 'api')`, [IG]);
+await as('kai', `update social_posts set owner = 'Sierra', caption_excerpt = 'edited' where external_post_id = 'ig-1'`);
+const p1 = (await db.query(`select owner, caption_excerpt from social_posts where external_post_id = 'ig-1'`)).rows[0];
+ok(p1.owner === 'Sierra' && p1.caption_excerpt === 'From the API', 'the owner of an API post can be set, but what the platform reported cannot be edited');
+await as('kai', `insert into social_posts (account_id, posted_at, caption_excerpt, owner) values ($1, now(), 'Manual reel', 'Alec')`, [IG]);
+ok((await as('kai', `select count(*)::int n from social_posts`)).rows[0].n === 2, 'Kai can add posts by hand');
+await as('kai', `insert into social_responses (account_id, channel, received_at, first_reply_at, replied_by) values ($1, 'dm', now() - interval '5 hours', now(), 'Kai')`, [IG]);
+ok(!!(await fails('kai', `insert into social_responses (account_id, channel, received_at, first_reply_at) values ($1, 'dm', now(), now() - interval '1 hour')`, [IG])), 'a reply cannot be logged before the message arrived');
+await as('kai', `insert into social_leads (date, platform, lead_name_or_company, utm_source) values (current_date, 'linkedin_kern_personal', 'Acme Corp', 'linkedin')`);
+ok((await as('kern', `select entered_by from social_leads`)).rows[0].entered_by === ids.kai, 'leads record who logged them; Kern sees them');
+ok((await db.query(`select count(*)::int n from activity_log where entity in ('social', 'lead', 'post')`)).rows[0].n >= 3, 'manual entries appear in the activity log');
+ok((await as('kern', `select count(*)::int n from social_secrets`)).rows[0].n === 0 && (await db.query(`select count(*)::int n from pg_policies where tablename = 'social_secrets'`)).rows[0].n === 0, 'platform tokens table has no access rules, so only the server can read it');
+await db.query(`update calendar_connections set status = 'revoked' where user_id = $1`, [ids.kai]);
+ok((await as('kai', `select count(*)::int n from social_leads`)).rows[0].n === 0, 'like the rest of Marketing, Kai needs her calendar connected to see it');
+await db.query(`update calendar_connections set status = 'connected' where user_id = $1`, [ids.kai]);
 
 console.log(`\nAll ${passed} checks passed.`);

@@ -1,10 +1,10 @@
 // Demo mode: runs entirely in the browser with sample data (saved in localStorage).
 // It mimics the database rules (who can see what, server-set timestamps) so the
 // dashboard can be tried before Supabase is set up. Nothing here is sent anywhere.
-import type { Activity, Backend, CalendarConnection, CalendarEvent, Department, InboxActivity, InboxInput, Metric, RoleName, MetricActual, Profile, Report, Store, Target, Task, TaskStatus, TaskTemplate } from './types';
+import type { Activity, Backend, CalendarConnection, CalendarEvent, Department, InboxActivity, InboxInput, Metric, RoleName, MetricActual, Profile, Report, SocialAccount, SocialData, SocialDaily, SocialPlatform, SocialPost, SocialPostMetric, Store, Target, Task, TaskStatus, TaskTemplate } from './types';
 import { addDays, dayOfWeek, manilaDay, today, weekStart } from './time';
 
-const KEY = 'ra-dashboard-demo-v10';
+const KEY = 'ra-dashboard-demo-v11';
 const USER_KEY = 'ra-dashboard-demo-user';
 type Db = Omit<Store, 'me'>;
 
@@ -138,7 +138,68 @@ function sampleData(): Db {
   }
   const activity: Activity[] = tasks.filter((t) => t.completed_at).sort((a, b) => a.completed_at!.localeCompare(b.completed_at!)).slice(-40)
     .map((t, i) => ({ id: i + 1, user_id: t.completed_by, department_id: t.department_id, action: 'completed', entity: 'task', entity_id: t.id, summary: t.title, created_at: t.completed_at! })).reverse();
-  return { profiles: people, departments: [mkt, aca, lg], heads, tasks, templates, metrics, targets, actuals, reports, activity, inbox, roleNames, calendarConnections: [], calendarEvents: [] };
+  return { profiles: people, departments: [mkt, aca, lg], heads, tasks, templates, metrics, targets, actuals, reports, activity, inbox, roleNames, calendarConnections: [], calendarEvents: [], social: sampleSocial(t0) };
+}
+
+/**
+ * Sample Social Analytics showing each state: Facebook connected (daily API numbers), Instagram in
+ * manual mode (weekly numbers), LinkedIn waiting for approval (CSV uploads), TikTok waiting with no data yet.
+ */
+function sampleSocial(t0: string): SocialData {
+  const A = (platform: SocialPlatform, display_name: string, handle: string | null, sort_order: number, patch: Partial<SocialAccount>): SocialAccount =>
+    ({ id: uid(), platform, handle, display_name, external_id: null, mode: 'manual', status: 'not_connected', last_synced_at: null, last_error: null, sort_order, ...patch });
+  const fb = A('facebook', 'Facebook', 'Remote Army', 1, { mode: 'api', status: 'connected', last_synced_at: at(t0, 6, 2) });
+  const ig = A('instagram', 'Instagram', '@remotearmyph', 2, {});
+  const li = A('linkedin', 'LinkedIn', 'Remote Army', 3, { status: 'pending_approval' });
+  const tt = A('tiktok', 'TikTok', '@remotearmyph', 4, { status: 'pending_approval' });
+  const wave = (i: number, lo: number, hi: number) => Math.round(lo + (hi - lo) * (0.5 + 0.5 * Math.sin(i * 1.7) * Math.cos(i * 0.6)));
+  const daily: SocialDaily[] = [];
+  const row = (account_id: string, date: string, source: SocialDaily['source'], v: Partial<SocialDaily>): SocialDaily =>
+    ({ id: uid(), account_id, date, followers: null, follower_change: null, reach: null, views: null, engagements: null, profile_views: null, link_clicks: null, comments: null, dms_received: null, source, entered_by: null, superseded: false, created_at: at(date, 22), ...v });
+  // Facebook: daily API rows for 90 days (up to yesterday).
+  let f = 1120;
+  for (let i = 90; i >= 1; i--) {
+    const d = addDays(t0, -i); const ch = (i % 4 === 0 ? 0 : 1) + (i % 9 === 0 ? 2 : 0) - (i % 13 === 0 ? 1 : 0); f += ch;
+    daily.push(row(fb.id, d, 'api', { followers: f, follower_change: ch, reach: wave(i, 180, 460), views: wave(i + 3, 420, 1050), engagements: wave(i + 5, 14, 62), profile_views: wave(i + 1, 6, 28), comments: wave(i + 2, 1, 9) }));
+  }
+  // Instagram: weekly manual numbers, stored on each Sunday.
+  let g = 2210;
+  for (let w = 12; w >= 1; w--) {
+    const sun = addDays(weekStart(t0), -7 * w + 6); const ch = 9 + (w * 7) % 15; g += ch;
+    daily.push(row(ig.id, sun, 'manual', { followers: g, follower_change: ch, reach: wave(w, 2900, 5200), views: wave(w + 2, 7600, 12800), engagements: wave(w + 4, 380, 720), profile_views: wave(w, 140, 260), link_clicks: wave(w + 1, 14, 42), comments: wave(w + 3, 35, 84), dms_received: wave(w + 2, 8, 22) }));
+  }
+  // LinkedIn: weekly rows from the page's CSV export.
+  let l = 760;
+  for (let w = 10; w >= 1; w--) {
+    const sun = addDays(weekStart(t0), -7 * w + 6); const ch = 3 + (w * 5) % 7; l += ch;
+    daily.push(row(li.id, sun, 'csv', { followers: l, follower_change: ch, reach: wave(w, 900, 1700), views: wave(w + 1, 1500, 2900), engagements: wave(w + 2, 45, 120), profile_views: wave(w, 60, 130), link_clicks: wave(w, 8, 25), comments: wave(w, 3, 12) }));
+  }
+  // Posts: about three a week across Facebook, Instagram and LinkedIn.
+  const owners = ['Kai', 'Sierra', 'Alec', 'Kern'];
+  const captions = ['Now hiring: remote executive assistants', 'A day in the life of a Remote Army VA', 'Client win: 40 hours saved every week', '3 tasks to hand off to a VA first',
+    'Meet the team behind your next hire', 'How we vet every assistant', 'Behind the scenes at VA Academy', 'Tips for your first week with a VA', 'Why Filipino VAs?', 'Q&A: what does a VA cost?'];
+  const posts: SocialPost[] = []; const postMetrics: SocialPostMetric[] = [];
+  for (let i = 0; i < 26; i++) {
+    const daysAgo = 1 + Math.floor(i * 2.3); const acc = [fb, ig, li][i % 3];
+    const p: SocialPost = { id: uid(), account_id: acc.id, external_post_id: acc.mode === 'api' ? `fb_${i}` : null, posted_at: at(addDays(t0, -daysAgo), 10 + (i % 7)),
+      post_type: acc === ig ? (i % 2 ? 'reel' : 'post') : acc === li && i % 4 === 0 ? 'article' : 'post', caption_excerpt: captions[i % captions.length],
+      permalink: acc === fb ? 'https://www.facebook.com/' : acc === ig ? 'https://www.instagram.com/' : 'https://www.linkedin.com/', owner: owners[(i * 3) % 4], task_id: null, source: acc.mode === 'api' ? 'api' : 'manual' };
+    posts.push(p);
+    const base = acc === ig ? 1800 : acc === fb ? 700 : 500;
+    postMetrics.push({ id: uid(), post_id: p.id, date: t0, views: wave(i, base, base * 3), reach: wave(i + 1, base * 0.6, base * 1.8), likes_reactions: wave(i + 2, 12, 160), comments: wave(i + 3, 0, 18), shares: wave(i, 0, 14), saves: acc === ig ? wave(i, 3, 40) : null, clicks: acc === ig ? null : wave(i, 2, 30), source: p.source });
+  }
+  const responses = Array.from({ length: 28 }, (_, i) => {
+    const received = new Date(`${addDays(t0, -1 - Math.floor(i * 1.2))}T${String(8 + (i % 10)).padStart(2, '0')}:15:00+08:00`);
+    const hours = [0.5, 2, 4, 6, 1.5, 9, 14, 3, 22, 5][i % 10];
+    return { id: uid(), account_id: [ig, fb, ig, li][i % 4].id, channel: (i % 3 ? 'dm' : 'comment') as 'dm' | 'comment', received_at: received.toISOString(),
+      first_reply_at: new Date(received.getTime() + hours * 3600e3).toISOString(), replied_by: i % 2 ? 'Kai' : 'Sierra', source: 'manual' as const, entered_by: null };
+  });
+  const leads = [
+    ['linkedin_kern_personal', 'Brightline Dental (US)', 'Asked for 2 EAs after Kern’s post'], ['instagram', 'Coastal Realty', 'DM from reel'], ['facebook', 'J. Morales Consulting', 'Messenger inquiry'],
+    ['linkedin_kern_personal', 'Northstar Logistics', 'Comment on hiring post'], ['linkedin_company', 'Vela Health', 'Page follow then inquiry'], ['instagram', 'Studio Ana', 'Link in bio'],
+  ].map(([platform, name, notes], i) => ({ id: uid(), date: addDays(t0, -2 - i * 5), platform: platform as SocialData['leads'][number]['platform'], lead_name_or_company: name, notes, utm_source: platform.startsWith('linkedin') ? 'linkedin' : platform, entered_by: null, created_at: at(addDays(t0, -2 - i * 5), 15) }));
+  const runs = Array.from({ length: 5 }, (_, i) => ({ id: uid(), platform: 'facebook', started_at: at(addDays(t0, -i), 6), finished_at: at(addDays(t0, -i), 6, 1), status: 'ok' as const, rows_written: 19, error_message: null }));
+  return { accounts: [fb, ig, li, tt], daily, posts, postMetrics, responses, leads, runs };
 }
 
 /**
@@ -187,7 +248,10 @@ export function createDemoBackend(): Backend {
   // Mirrors the database: heads need a connected Google Calendar to reach department data.
   const calendarOk = (id: string | null) => db.calendarConnections.some((c) => c.user_id === id && c.status === 'connected');
   const canAccess = (deptId: string) => !!me() && (isAdmin() || (calendarOk(userId) && db.heads.some((h) => h.user_id === userId && h.department_id === deptId)));
-  const deny = () => { throw new Error('You do not have access to do that.'); };
+  const deny = (): never => { throw new Error('You do not have access to do that.'); };
+  const marketingId = () => db.departments.find((d) => d.slug === 'marketing')?.id ?? null;
+  /** Mirrors can_see_social(): Kern, or the Marketing head (with a connected calendar). */
+  const canSocial = () => !!db.social && (isAdmin() || (!!marketingId() && canAccess(marketingId()!)));
   const log = (action: string, entity: string, department_id: string | null, summary: string, entity_id: string | null = null) =>
     db.activity.unshift({ id: Date.now() + Math.random(), user_id: userId, department_id, action, entity, entity_id, summary, created_at: now() });
   /** Owner tag "[Carol] …" picks the owner when none is set (mirrors the database). */
@@ -320,6 +384,7 @@ export function createDemoBackend(): Backend {
         roleNames: [...db.roleNames].sort((a, b) => a.sort_order - b.sort_order),
         calendarConnections: db.calendarConnections.filter((c) => isAdmin() || c.user_id === m.id),
         calendarEvents: db.calendarEvents.filter((e) => (isAdmin() || e.user_id === m.id) && e.start_date >= addDays(today(), -1)),
+        social: canSocial() ? db.social : null,
       });
     },
     subscribe(cb) { listeners.add(cb); return () => listeners.delete(cb); },
@@ -425,6 +490,117 @@ export function createDemoBackend(): Backend {
       db.heads = db.heads.filter((h) => h.user_id !== p!.id).concat(departmentIds.map((department_id) => ({ department_id, user_id: p!.id })));
       log('invited', 'user', null, p.full_name); save();
     },
+    // --- Social Analytics (mirrors the database rules in 0008) ---
+    async saveSocialDaily(rows) {
+      if (!canSocial()) deny();
+      const S = db.social!;
+      for (const r of rows) {
+        if (r.source === 'api') deny();
+        const api = S.daily.some((x) => x.account_id === r.account_id && x.date === r.date && x.source === 'api');
+        const existing = S.daily.find((x) => x.account_id === r.account_id && x.date === r.date && x.source === r.source);
+        if (existing) Object.assign(existing, r, { entered_by: userId, superseded: api });
+        else S.daily.push({ ...r, id: uid(), entered_by: userId, superseded: api, created_at: now() });
+        const acc = S.accounts.find((a) => a.id === r.account_id);
+        log('entered', 'social', marketingId(), `${acc?.display_name} numbers for ${r.date}${r.source === 'csv' ? ' (CSV)' : ''}`);
+      }
+      S.daily.sort((a, b) => a.date.localeCompare(b.date));
+      save();
+    },
+    async deleteSocialDaily(id) {
+      if (!canSocial()) deny();
+      const r = db.social!.daily.find((x) => x.id === id);
+      if (!r || r.source === 'api') deny();
+      db.social!.daily = db.social!.daily.filter((x) => x.id !== id); save();
+    },
+    async saveSocialPost({ id, metrics, ...p }) {
+      if (!canSocial()) deny();
+      const S = db.social!;
+      let post = id ? S.posts.find((x) => x.id === id) : undefined;
+      if (post) { if (post.source === 'api') post.owner = p.owner; else Object.assign(post, p); }
+      else {
+        post = { ...p, id: uid(), external_post_id: null, task_id: null, source: 'manual' };
+        S.posts.unshift(post);
+        const acc = S.accounts.find((a) => a.id === p.account_id);
+        log('created', 'post', marketingId(), `${acc?.display_name}${p.caption_excerpt ? ` · ${p.caption_excerpt.slice(0, 60)}` : ''}`, post.id);
+      }
+      if (metrics && post.source !== 'api') {
+        const m = S.postMetrics.find((x) => x.post_id === post!.id && x.date === today() && x.source === 'manual');
+        const vals = { views: null, reach: null, likes_reactions: null, comments: null, shares: null, saves: null, clicks: null, ...metrics };
+        if (m) Object.assign(m, vals); else S.postMetrics.push({ id: uid(), post_id: post.id, date: today(), source: 'manual', ...vals });
+      }
+      save();
+    },
+    async setPostOwner(id, owner) {
+      if (!canSocial()) deny();
+      const p = db.social!.posts.find((x) => x.id === id); if (!p) deny();
+      p!.owner = owner; save();
+    },
+    async deleteSocialPost(id) {
+      if (!canSocial()) deny();
+      const p = db.social!.posts.find((x) => x.id === id);
+      if (!p || p.source === 'api') deny();
+      db.social!.posts = db.social!.posts.filter((x) => x.id !== id);
+      db.social!.postMetrics = db.social!.postMetrics.filter((x) => x.post_id !== id); save();
+    },
+    async saveSocialResponse(r) {
+      if (!canSocial()) deny();
+      if (r.first_reply_at && r.first_reply_at < r.received_at) throw new Error('The reply can’t be before the message arrived.');
+      db.social!.responses.unshift({ ...r, id: uid(), source: 'manual', entered_by: userId }); save();
+    },
+    async deleteSocialResponse(id) {
+      if (!canSocial()) deny();
+      db.social!.responses = db.social!.responses.filter((x) => !(x.id === id && x.source === 'manual')); save();
+    },
+    async saveSocialLead(l) {
+      if (!canSocial()) deny();
+      const lead = { ...l, id: uid(), entered_by: userId, created_at: now() };
+      db.social!.leads.unshift(lead);
+      db.social!.leads.sort((a, b) => b.date.localeCompare(a.date));
+      log('created', 'lead', marketingId(), l.lead_name_or_company, lead.id); save();
+    },
+    async deleteSocialLead(id) {
+      if (!canSocial()) deny();
+      db.social!.leads = db.social!.leads.filter((x) => x.id !== id); save();
+    },
+    async socialRefresh() {
+      if (!isAdmin()) throw new Error('Only Kern can refresh or connect social accounts.');
+      const S = db.social!;
+      const last = S.runs[0]?.started_at;
+      const mins = last ? (Date.now() - new Date(last).getTime()) / 60_000 : Infinity;
+      if (mins < 15) throw new Error(`Refreshed ${Math.floor(mins)} min ago. You can refresh again in ${Math.ceil(15 - mins)} min.`);
+      for (const a of S.accounts) {
+        const connected = a.mode === 'api' && a.status === 'connected';
+        S.runs.unshift({ id: uid(), platform: a.platform, started_at: now(), finished_at: now(), status: connected ? 'ok' : 'skipped', rows_written: connected ? 7 : 0, error_message: null });
+        if (connected) a.last_synced_at = now();
+      }
+      S.runs = S.runs.slice(0, 20); save();
+    },
+    async socialConnect(platform) {
+      if (!isAdmin()) throw new Error('Only Kern can refresh or connect social accounts.');
+      if (platform === 'facebook' || platform === 'instagram') throw new Error('Facebook and Instagram connect with a Page access token saved as a secret (see README). Demo mode can’t do that.');
+      // Demo: pretend the platform approved and connected, and add a week of "API" numbers.
+      const S = db.social!; const a = S.accounts.find((x) => x.platform === platform)!;
+      Object.assign(a, { mode: 'api', status: 'connected', last_synced_at: now(), last_error: null });
+      const prev = [...S.daily].filter((x) => x.account_id === a.id && x.followers != null).pop()?.followers ?? 300;
+      for (let i = 7; i >= 1; i--) {
+        const d = addDays(today(), -i);
+        S.daily.filter((x) => x.account_id === a.id && x.date === d && x.source !== 'api').forEach((x) => (x.superseded = true));
+        S.daily.push({ id: uid(), account_id: a.id, date: d, followers: prev + (8 - i), follower_change: 1, reach: 150 + i * 13, views: 300 + i * 41, engagements: 12 + i * 3, profile_views: 9 + i, link_clicks: platform === 'linkedin' ? 2 : null, comments: 2 + (i % 3), dms_received: null, source: 'api', entered_by: null, superseded: false, created_at: now() });
+      }
+      S.daily.sort((x, y) => x.date.localeCompare(y.date));
+      save(); return null;
+    },
+    async socialDisconnect(platform) {
+      if (!isAdmin()) throw new Error('Only Kern can refresh or connect social accounts.');
+      const a = db.social!.accounts.find((x) => x.platform === platform)!;
+      Object.assign(a, { mode: 'manual', status: platform === 'linkedin' || platform === 'tiktok' ? 'pending_approval' : 'not_connected', last_error: null });
+      save();
+    },
+    async updateSocialAccount(id, patch) {
+      if (!isAdmin()) deny();
+      Object.assign(db.social!.accounts.find((x) => x.id === id)!, patch); save();
+    },
+
     async setUserActive(id, active) {
       if (!isAdmin()) deny(); if (id === userId && !active) throw new Error('You cannot deactivate yourself.');
       const p = db.profiles.find((x) => x.id === id)!; p.active = active;

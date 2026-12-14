@@ -3,6 +3,7 @@ import type { Department, Profile, Role, RoleName } from '../lib/types';
 import { useApp } from '../lib/context';
 import { Avatar, Badge, Section } from './ui';
 import { CalendarStatus } from './Calendar';
+import { SocialConnections } from './SocialAnalytics';
 
 export default function Settings() {
   return (
@@ -13,7 +14,7 @@ export default function Settings() {
       </div>
       <div className="grid-2 settings-grid">
         <People />
-        <div className="stack-lg"><Invite /><Roles /><Departments /></div>
+        <div className="stack-lg"><Invite /><Roles /><Departments /><SocialConnections /></div>
       </div>
     </div>
   );

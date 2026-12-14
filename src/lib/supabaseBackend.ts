@@ -1,8 +1,9 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
-import type { Backend, Store } from './types';
+import type { Backend, SocialData, Store } from './types';
 import { addDays, today } from './time';
 
 const HISTORY_DAYS = 180; // how far back the dashboard loads completed tasks, actuals and reports
+const SOCIAL_DAYS = 400;  // Social Analytics history (a year plus the previous period for comparisons)
 
 async function must<T>(p: PromiseLike<{ data: T; error: { message: string } | null }>): Promise<T> {
   const { data, error } = await p;
@@ -65,12 +66,13 @@ export function createSupabaseBackend(url: string, anonKey: string): Backend {
       ]);
       const me = (profiles as Store['profiles']).find((p) => p.id === uid);
       if (!me) throw new Error('Your profile was not found. Ask Kern to invite you again.');
-      return { me, profiles, departments, heads, tasks, templates, metrics, targets, actuals, reports, activity, inbox, roleNames, calendarConnections, calendarEvents } as Store;
+      return { me, profiles, departments, heads, tasks, templates, metrics, targets, actuals, reports, activity, inbox, roleNames, calendarConnections, calendarEvents, social: await loadSocial(sb, day) } as Store;
     },
     subscribe(cb) {
       let timer: number | undefined;
       const fire = () => { clearTimeout(timer); timer = window.setTimeout(cb, 400); };
-      const ch = sb.channel('tasks-live').on('postgres_changes', { event: '*', schema: 'public', table: 'tasks' }, fire).subscribe();
+      const ch = sb.channel('tasks-live').on('postgres_changes', { event: '*', schema: 'public', table: 'tasks' }, fire)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'social_accounts' }, fire).subscribe();
       const onFocus = () => document.visibilityState === 'visible' && fire();
       document.addEventListener('visibilitychange', onFocus);
       return () => { sb.removeChannel(ch); document.removeEventListener('visibilitychange', onFocus); clearTimeout(timer); };
@@ -147,11 +149,54 @@ export function createSupabaseBackend(url: string, anonKey: string): Backend {
       await must(sb.from('inbox_activity').upsert(rows, { onConflict: 'date,mailbox,label' }));
     },
     async deleteInbox(id) { await must(sb.from('inbox_activity').delete().eq('id', id)); },
+    async saveSocialDaily(rows) {
+      await must(sb.from('social_daily_metrics').upsert(rows, { onConflict: 'account_id,date,source' }));
+    },
+    async deleteSocialDaily(id) { await must(sb.from('social_daily_metrics').delete().eq('id', id)); },
+    async saveSocialPost({ id, metrics, ...p }) {
+      const row = await must((id ? sb.from('social_posts').update(p).eq('id', id) : sb.from('social_posts').insert({ ...p, source: 'manual' })).select('id').single()) as { id: string };
+      if (metrics) await must(sb.from('social_post_metrics').upsert({ post_id: row.id, date: today(), source: 'manual', ...metrics }, { onConflict: 'post_id,date,source' }));
+    },
+    async setPostOwner(id, owner) { await must(sb.from('social_posts').update({ owner }).eq('id', id)); },
+    async deleteSocialPost(id) { await must(sb.from('social_posts').delete().eq('id', id)); },
+    async saveSocialResponse(r) { await must(sb.from('social_responses').insert({ ...r, source: 'manual' })); },
+    async deleteSocialResponse(id) { await must(sb.from('social_responses').delete().eq('id', id)); },
+    async saveSocialLead(l) { await must(sb.from('social_leads').insert(l)); },
+    async deleteSocialLead(id) { await must(sb.from('social_leads').delete().eq('id', id)); },
+    async socialRefresh() { await socialFn(sb, { action: 'sync' }); },
+    async socialConnect(platform, returnTo) { return (await socialFn(sb, { action: 'connect_url', platform, return_to: returnTo })).url as string; },
+    async socialDisconnect(platform) { await socialFn(sb, { action: 'disconnect', platform }); },
+    async updateSocialAccount(id, patch) { await must(sb.from('social_accounts').update(patch).eq('id', id)); },
     async updateProfile(userId, patch) { await must(sb.from('profiles').update(patch).eq('id', userId)); },
   };
 }
 
 // deno-lint-ignore no-explicit-any
+/** Social Analytics data, or null for people who can't see it (the database decides). */
+async function loadSocial(sb: SupabaseClient, day: string): Promise<SocialData | null> {
+  const { data: allowed } = await sb.rpc('can_see_social');
+  if (!allowed) return null;
+  const since = addDays(day, -SOCIAL_DAYS);
+  const sinceIso = new Date(Date.now() - SOCIAL_DAYS * 864e5).toISOString();
+  const [accounts, daily, posts, responses, leads, runs] = await Promise.all([
+    must(sb.from('social_accounts').select('*').order('sort_order')),
+    must(sb.from('social_daily_metrics').select('*').gte('date', since).order('date').limit(20000)),
+    must(sb.from('social_posts').select('*').gte('posted_at', sinceIso).order('posted_at', { ascending: false }).limit(3000)),
+    must(sb.from('social_responses').select('*').gte('received_at', sinceIso).order('received_at', { ascending: false }).limit(5000)),
+    must(sb.from('social_leads').select('*').order('date', { ascending: false }).limit(2000)),
+    must(sb.from('sync_runs').select('*').order('started_at', { ascending: false }).limit(20)),
+  ]);
+  const ids = (posts as { id: string }[]).map((p) => p.id);
+  const postMetrics = ids.length ? await must(sb.from('social_post_metrics').select('*').in('post_id', ids.slice(0, 1000)).order('date')) : [];
+  return { accounts, daily, posts, postMetrics, responses, leads, runs } as SocialData;
+}
+
+async function socialFn(sb: SupabaseClient, body: Record<string, unknown>): Promise<any> {
+  const { data, error } = await sb.functions.invoke('social', { body });
+  if (error || data?.error) throw new Error(data?.error ?? (await readFnError(error)));
+  return data;
+}
+
 async function calendarFn(sb: SupabaseClient, body: Record<string, unknown>): Promise<any> {
   const { data, error } = await sb.functions.invoke('calendar', { body });
   if (error || data?.error) throw new Error(data?.error ?? (await readFnError(error)));

@@ -50,6 +50,14 @@ export default function App() {
   // Back from Google's permission page: show the result and tidy the address bar.
   useEffect(() => {
     const q = new URLSearchParams(window.location.search);
+    const soc = q.get('social');
+    if (soc) {
+      const name = ({ linkedin: 'LinkedIn', tiktok: 'TikTok' } as Record<string, string>)[q.get('platform') ?? ''] ?? 'The account';
+      const why: Record<string, string> = { denied: 'permission was not given', expired: 'the link expired, please try again', exchange: 'the platform refused the sign-in, please try again' };
+      setToast(soc === 'connected' ? { text: `${name} connected. Numbers sync every morning.`, kind: 'ok' } : { text: `${name} wasn’t connected (${why[q.get('reason') ?? ''] ?? 'something went wrong'}).`, kind: 'error' });
+      window.history.replaceState(null, '', window.location.pathname + window.location.hash);
+      return;
+    }
     const cal = q.get('calendar');
     if (!cal) return;
     const reasons: Record<string, string> = {

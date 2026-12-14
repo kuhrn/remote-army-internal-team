@@ -86,6 +86,34 @@ Heads can't use the dashboard until they connect a Google Calendar, so do this b
    ```
    Each person's calendar also syncs when they open the dashboard, and there's a **Sync now** button.
 
+### 3c. Social Analytics (Marketing tab)
+
+The section works straight away in **manual mode**: Kern or the Marketing head types weekly numbers or uploads each platform's CSV export. Connect each platform's free official API when access is approved. API numbers then replace the hand-entered ones for the same days. Tokens are stored only as Supabase secrets or in a server-only table. They are never sent to the browser.
+
+1. **Facebook + Instagram (Meta Graph API v27.0)**
+   - At [developers.facebook.com](https://developers.facebook.com/) create a *Business* app. Add **Facebook Login for Business** and the **Instagram Graph API**.
+   - Permissions: `pages_show_list`, `pages_read_engagement`, `read_insights`, `instagram_basic`, `instagram_manage_insights`, `business_management`.
+   - In Graph API Explorer, generate a **long-lived Page access token** for the **Remote Army** Page only (not the GMC Back Office page). Page tokens from a long-lived user token don't expire. Note the Page ID and the linked Instagram business account ID (`GET /<page-id>?fields=instagram_business_account`).
+2. **LinkedIn company page**: at [linkedin.com/developers](https://www.linkedin.com/developers/) create an app linked to the Remote Army page and request the **Community Management API** (approval can take weeks). Redirect URL: `https://<project>.supabase.co/functions/v1/social`. When it's approved, press **Connect** next to LinkedIn in People & setup.
+3. **TikTok**: at [developers.tiktok.com](https://developers.tiktok.com/) create an app with **Login Kit** and the scopes `user.info.basic`, `user.info.stats`, `video.list`. Redirect URI: `https://<project>.supabase.co/functions/v1/social`. When it's approved, press **Connect**. This uses the free Display API: followers and per-video views, likes, comments and shares. Reach and profile views aren't available, so they show "—". The TikTok Business API names couldn't be checked against its docs, so it isn't used.
+4. Set the secrets and deploy (`CRON_SECRET` and `APP_URL` are the same as for the calendar):
+   ```bash
+   npx supabase secrets set --project-ref <ref> SOCIAL_STATE_SECRET=<random> META_PAGE_ACCESS_TOKEN=… META_PAGE_ID=… META_IG_USER_ID=… LINKEDIN_CLIENT_ID=… LINKEDIN_CLIENT_SECRET=… LINKEDIN_ORG_ID=… TIKTOK_CLIENT_KEY=… TIKTOK_CLIENT_SECRET=…
+   npx supabase functions deploy social --project-ref <ref> --no-verify-jwt
+   ```
+   Leave out any platform that isn't ready. It is skipped and stays in manual mode.
+5. Sync daily at 6:00 AM Manila time (22:00 UTC). Each run re-reads the last 7 days, because platforms finalise numbers 24–48 hours late. In the **SQL Editor**:
+   ```sql
+   select cron.schedule('social-sync', '0 22 * * *', $$
+     select net.http_post(
+       url := 'https://<project>.supabase.co/functions/v1/social',
+       headers := jsonb_build_object('Content-Type', 'application/json', 'x-cron-secret', '<CRON_SECRET>'),
+       body := '{"action":"sync_all"}'::jsonb)
+   $$);
+   ```
+   Kern also has a **Refresh now** button (at most once every 15 minutes).
+6. **Leads from social**: use UTM links in bios and posts so website inquiries can be traced, e.g. `https://remotearmyph.com/?utm_source=linkedin&utm_medium=social&utm_campaign=kern_personal`. Kern's personal LinkedIn can't be read by any API, so leads from it are logged by hand as *LinkedIn (Kern's personal)*.
+
 ### 4. Make Kern the admin
 
 1. In Supabase go to **Authentication → Users → Invite user** and enter Kern's email. Click the link in the email.
@@ -180,6 +208,12 @@ Suggested support@ conventions (set up in Google, not in this app): secondary ca
 - Lead Generation and Email Outreach are one department, **Lead Generation** (headed by Mark), with the KPIs and tasks of both.
 - Tasks have a `for_date` column. With a unique index on (template, day), each recurring task is created only once per day.
 
+## Still needed from Kern (Social Analytics)
+
+- Meta app with a Remote Army Page token; LinkedIn Community Management API approval; TikTok app approval.
+- Whether to add a "How did you hear about us?" field to the inquiry form on remotearmyph.com. The website hasn't been touched.
+- Response time comes only from the log of replies for now. The Meta inbox APIs need extra permissions.
+
 ## Still needed from Kern (add-on)
 
 - Sign-in emails for staff.
@@ -197,9 +231,10 @@ Suggested support@ conventions (set up in Google, not in this app): secondary ca
 
 ```
 supabase/migrations/      database schema, access rules, cron, seed data
-supabase/functions/       admin-users Edge Function (invite / deactivate)
+supabase/functions/       admin-users (invite / deactivate), calendar (Google sync), social (Social Analytics sync)
 src/lib/                  data layer (supabaseBackend.ts, demoBackend.ts), KPI maths, Manila time helpers
 src/components/           Overview, DepartmentView, Kpis, Tasks, Reports, Templates, Settings, Login
 src/styles.css            brand colours and liquid-glass styles
 tests/db.test.mjs         database access and trigger tests
+tests/*-sync.test.ts      calendar and social sync tests with fake APIs
 ```

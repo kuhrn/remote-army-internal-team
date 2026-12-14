@@ -515,3 +515,52 @@ input[type=range] { flex: 1; padding: 0; border: 0; background: transparent; box
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* ---------- Social Analytics (Marketing tab) ---------- */
+.c-facebook { --plat: #2F6FDB; } .c-instagram { --plat: #C2457A; } .c-linkedin { --plat: #2A9D8F; } .c-tiktok { --plat: #E07A1F; }
+.row-start { display: flex; align-items: center; gap: 8px; }
+.social-filters { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.social-filters input[type=date] { width: auto; padding: 4px 8px; }
+.social-cards .kpi { min-height: 108px; }
+.social-empty { margin: 6px 0 0; }
+.delta { font-size: 12px; font-weight: 700; color: var(--muted); }
+.delta-good { color: var(--done-fg); } .delta-bad { color: var(--late-fg); }
+.info { margin-left: 4px; color: var(--muted); cursor: help; font-weight: 400; }
+.skeleton span { display: block; height: 12px; border-radius: 6px; background: rgba(var(--line), .08); animation: sk 1.2s ease-in-out infinite; }
+.skeleton span:nth-child(2) { height: 24px; width: 60%; } .skeleton span:nth-child(3) { width: 80%; }
+@keyframes sk { 50% { opacity: .45; } }
+.pills { display: flex; flex-wrap: wrap; gap: 6px; }
+.pill { display: inline-flex; align-items: center; gap: 6px; border: 1px solid rgba(var(--line), .1); background: rgba(var(--hl), .35); padding: 5px 12px; border-radius: 999px; font-size: 13px; font-weight: 600; cursor: pointer; color: var(--ink-2); }
+.pill.on { background: rgba(var(--hl), .8); color: var(--ink); box-shadow: 0 1px 4px rgba(var(--shade), .12); }
+.dot-platform { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--plat); flex: none; }
+.platform-status { gap: 8px; margin: 4px 0 12px; }
+.error-text { color: var(--late-fg); }
+.platform-metrics { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px 16px; }
+.pm { display: flex; flex-direction: column; gap: 2px; } .pm strong { font-size: 17px; font-variant-numeric: tabular-nums; }
+.entries { margin-top: 12px; } .entries summary { cursor: pointer; color: var(--muted); }
+.chart { margin: 0; } .chart svg { width: 100%; height: auto; display: block; touch-action: pan-y; }
+.chart-grid { stroke: rgba(var(--line), .08); } .chart-guide { stroke: rgba(var(--line), .25); stroke-dasharray: 3 3; }
+.chart-tick { font-size: 10px; fill: var(--muted); }
+.chart-line polyline { stroke: var(--plat); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.chart-line circle { fill: var(--plat); }
+.chart-legend { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 12px; color: var(--ink-2); min-height: 18px; margin-top: 4px; }
+.chart-key { display: inline-flex; align-items: center; gap: 5px; } .chart-key i { width: 10px; height: 3px; border-radius: 2px; background: var(--plat); }
+.table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.table th { text-align: left; font-size: 12px; font-weight: 600; color: var(--muted); padding: 6px 8px; white-space: nowrap; }
+.table td { padding: 8px; border-top: 1px solid rgba(var(--line), .07); vertical-align: middle; }
+.table td.num, .table th:nth-last-child(-n+4) { text-align: right; }
+.table.small th:nth-last-child(-n+4) { text-align: left; }
+.th-sort { border: 0; background: none; padding: 0; font: inherit; color: inherit; cursor: pointer; }
+.post-cell { min-width: 200px; max-width: 340px; } .post-cell a { color: var(--ink); text-decoration: none; } .post-cell a:hover { text-decoration: underline; }
+.owner-select { width: auto; padding: 3px 6px; font-size: 13px; }
+.lead-form { display: grid; grid-template-columns: 2fr 1.6fr 1.1fr; gap: 8px; margin-bottom: 10px; }
+.lead-form input[aria-label="Notes"] { grid-column: span 2; }
+.form-grid.two { grid-template-columns: 1fr 1fr; }
+@media (max-width: 760px) {
+  .platform-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .lead-form { grid-template-columns: 1fr 1fr; } .lead-form input[aria-label="Notes"], .lead-form input[aria-label="Lead name or company"] { grid-column: span 2; }
+  .social-filters .seg { max-width: 100%; overflow-x: auto; }
+  .chart-tick { font-size: 18px; }
+  .chart-line polyline { stroke-width: 3.5; }
+}

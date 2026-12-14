@@ -1,0 +1,280 @@
+// Runs the real migrations in an in-memory Postgres (PGlite) with a stand-in for
+// Supabase's auth schema, then checks access rules, accountability and daily generation.
+import { PGlite } from '@electric-sql/pglite';
+import { readFileSync } from 'node:fs';
+import assert from 'node:assert/strict';
+
+const db = new PGlite();
+const root = new URL('../supabase/migrations/', import.meta.url);
+
+await db.exec(`
+  create schema auth;
+  create table auth.users (id uuid primary key, email text, raw_user_meta_data jsonb default '{}');
+  create function auth.uid() returns uuid language sql stable as
+    $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
+  create role authenticated nologin;
+  create role anon nologin;
+  grant usage on schema public, auth to authenticated, anon;
+  grant execute on function auth.uid() to authenticated, anon;
+`);
+await db.exec(readFileSync(new URL('0001_schema.sql', root), 'utf8'));
+await db.exec(readFileSync(new URL('0003_seed.sql', root), 'utf8'));
+await db.exec(readFileSync(new URL('0004_handoffs_inbox_owner_tags.sql', root), 'utf8'));
+await db.exec(readFileSync(new URL('0005_addon_seed.sql', root), 'utf8'));
+await db.exec(readFileSync(new URL('0006_role_names.sql', root), 'utf8'));
+await db.exec(readFileSync(new URL('0007_calendar_sync.sql', root), 'utf8'));
+await db.exec(`grant select, insert, update, delete on all tables in schema public to authenticated, anon;`);
+
+const ids = {
+  kern: '00000000-0000-0000-0000-00000000000a',
+  kai: '00000000-0000-0000-0000-00000000000b',
+  carol: '00000000-0000-0000-0000-00000000000c',
+  mark: '00000000-0000-0000-0000-00000000000d',
+  stranger: '00000000-0000-0000-0000-00000000000e',
+};
+for (const [name, id] of Object.entries(ids)) {
+  await db.query(`insert into auth.users (id, email, raw_user_meta_data) values ($1, $2, $3)`,
+    [id, `${name}@example.com`, JSON.stringify({ full_name: name })]);
+}
+await db.exec(`update profiles set role = 'admin' where email = 'kern@example.com';`);
+await db.exec(`update profiles set full_name = 'Mark Garcia' where email = 'mark@example.com';
+  update profiles set full_name = 'Carol De Jesus' where email = 'carol@example.com';`);
+const dept = async (slug) => (await db.query(`select id from departments where slug = $1`, [slug])).rows[0].id;
+const D = {
+  mkt: await dept('marketing'), aca: await dept('academy-coaching'),
+  lg: await dept('lead-generation'),
+};
+await db.query(`insert into department_heads (department_id, user_id) values ($1,$2),($3,$4),($5,$6)`,
+  [D.mkt, ids.kai, D.aca, ids.carol, D.lg, ids.mark]);
+// Heads must have a connected Google Calendar (0007); connect all three for the main tests.
+await db.query(`insert into calendar_connections (user_id, google_email, calendar_confirmed) values ($1, 'kai@g', true), ($2, 'carol@g', true), ($3, 'mark@g', true)`, [ids.kai, ids.carol, ids.mark]);
+
+// Run a query as a signed-in user, the way Supabase's API does.
+async function as(user, sql, params = []) {
+  await db.exec(`reset role`);
+  await db.query(`select set_config('request.jwt.claim.sub', $1, false)`, [user ? ids[user] : '']);
+  await db.exec(`set role authenticated`);
+  try { return await db.query(sql, params); } finally { await db.exec(`reset role`); }
+}
+async function fails(user, sql, params) {
+  try { const r = await as(user, sql, params); return r.affectedRows === 0 ? 'no-rows' : false; }
+  catch (e) { return e.message; }
+}
+let passed = 0;
+const ok = (cond, msg) => { assert.ok(cond, msg); passed++; console.log('  ✓', msg); };
+
+console.log('Access');
+const slugs = async (u) => (await as(u, `select slug from departments order by sort_order`)).rows.map((r) => r.slug);
+ok((await slugs('kern')).length === 3, 'admin sees all 3 departments');
+ok(JSON.stringify(await slugs('mark')) === '["lead-generation"]', 'Mark sees Lead Generation only');
+ok((await db.query(`select count(*)::int n from metrics m join departments d on d.id = m.department_id where d.slug = 'lead-generation'`)).rows[0].n === 11, 'combined department has all lead-gen and outreach KPIs (8 + 3 suggested)');
+ok(JSON.stringify(await slugs('kai')) === '["marketing"]', 'Kai sees Marketing only');
+ok((await slugs('stranger')).length === 0, 'signed-in user with no department sees nothing');
+ok((await slugs(null)).length === 0, 'signed-out request sees nothing');
+
+ok(!!(await fails('kai', `insert into tasks (department_id, title) values ($1, 'sneaky')`, [D.lg])), 'Kai cannot add a task to Lead Generation');
+await as('kern', `insert into tasks (department_id, title) values ($1, 'LG secret task')`, [D.lg]);
+ok((await as('kai', `select * from tasks where department_id = $1`, [D.lg])).rows.length === 0, 'Kai cannot read Lead Generation tasks');
+ok((await fails('kai', `update tasks set title = 'hacked' where department_id = $1`, [D.lg])) === 'no-rows', 'Kai cannot edit Lead Generation tasks');
+ok((await fails('mark', `delete from tasks where department_id = $1`, [D.lg])) === 'no-rows', 'heads cannot delete tasks');
+ok((await fails('mark', `update profiles set role = 'admin' where id = $1`, [ids.mark])) === 'no-rows', 'head cannot make themself admin');
+ok(!!(await fails('mark', `insert into department_heads (department_id, user_id) values ($1, $2)`, [D.mkt, ids.mark])), 'head cannot grant themself another department');
+ok(!!(await fails('mark', `insert into metrics (department_id, name) values ($1, 'x')`, [D.lg])), 'head cannot create metrics');
+ok(!!(await fails('mark', `insert into targets (metric_id, period_start, target_value) select id, current_date, 1 from metrics where department_id = $1 limit 1`, [D.lg])), 'head cannot set targets');
+const markProfiles = (await as('mark', `select email from profiles order by email`)).rows.map((r) => r.email);
+ok(!markProfiles.includes('kai@example.com') && markProfiles.includes('kern@example.com'), 'Mark sees admins but not other departments\' heads');
+
+console.log('Accountability');
+const t = (await as('mark', `insert into tasks (department_id, title, assigned_to, completed_by, started_at)
+  values ($1, 'Add 15 leads', $2, $3, '2020-01-01') returning *`, [D.lg, ids.mark, ids.kern])).rows[0];
+ok(t.created_by === ids.mark && t.completed_by === null && t.started_at === null, 'insert ignores forged created_by / completed_by / started_at');
+const started = (await as('mark', `update tasks set status = 'in_progress' where id = $1 returning *`, [t.id])).rows[0];
+ok(started.started_at !== null, 'Start records started_at');
+const done = (await as('mark', `update tasks set status = 'done', completed_by = $2 where id = $1 returning *`, [t.id, ids.kern])).rows[0];
+ok(done.completed_by === ids.mark && done.completed_at !== null, 'completing records the real completer (not a forged one)');
+ok(Number.isInteger(done.duration_seconds) && done.duration_seconds >= 0, `duration is computed (${done.duration_seconds}s)`);
+const edit = (await as('mark', `update tasks set completed_at = '2020-01-01', title = 'Add 15 new leads' where id = $1 returning *`, [t.id])).rows[0];
+ok(new Date(edit.completed_at).getFullYear() !== 2020, 'completed_at cannot be edited directly');
+const log = (await as('kern', `select a.action, p.email from activity_log a left join profiles p on p.id = a.user_id where entity_id = $1 order by a.id`, [t.id])).rows;
+ok(JSON.stringify(log.map((l) => l.action)) === '["created","started","completed","edited"]', 'activity log: created → started → completed → edited');
+ok(log.every((l) => l.email === 'mark@example.com'), 'activity log records Mark as the actor');
+ok((await as('kai', `select * from activity_log where entity_id = $1`, [t.id])).rows.length === 0, 'Kai cannot read Lead Generation activity');
+
+const reopened = (await as('mark', `update tasks set status = 'in_progress' where id = $1 returning *`, [t.id])).rows[0];
+ok(reopened.completed_at === null && reopened.started_at !== null, 'unticking reopens and keeps the start time');
+
+console.log('Reports and actuals');
+ok(!!(await fails('mark', `insert into reports (department_id, author_id, report_date) values ($1, $2, current_date)`, [D.lg, ids.kai])), 'cannot submit a report as someone else');
+await as('mark', `insert into reports (department_id, author_id, report_date, done_today) values ($1, $2, current_date, 'x')`, [D.lg, ids.mark]);
+ok(!!(await fails('mark', `insert into metric_actuals (metric_id, date, value) select id, current_date, 7 from metrics where department_id = $1 and name = 'New leads added'`, [D.lg])), 'heads cannot type in KPI values');
+await as('kern', `insert into metric_actuals (metric_id, date, value) select id, current_date, 4 from metrics where name = 'New leads added'`);
+ok((await fails('mark', `update metric_actuals set value = 999`)) === 'no-rows', 'heads cannot change KPI values');
+ok((await as('mark', `select entered_by from metric_actuals`)).rows[0].entered_by === ids.kern, 'admin manual entries record the admin');
+
+console.log('KPI-linked tasks');
+const leadsMetric = (await db.query(`select id from metrics where name = 'New leads added'`)).rows[0].id;
+const sneaky = (await as('mark', `insert into tasks (department_id, title, metric_id, metric_value) values ($1, 'fake leads', $2, 500) returning *`, [D.lg, leadsMetric])).rows[0];
+ok(sneaky.metric_id === null && sneaky.metric_value === null, 'heads cannot link their own tasks to a KPI');
+const kt = (await as('kern', `insert into tasks (department_id, title, assigned_to, metric_id, metric_value) values ($1, 'Add 15 new leads', $2, $3, 15) returning *`, [D.lg, ids.mark, leadsMetric])).rows[0];
+ok(kt.metric_id === leadsMetric && Number(kt.metric_value) === 15, 'admin links a task to a KPI (+15 New leads added)');
+ok((await as('mark', `update tasks set metric_value = 500 where id = $1 returning metric_value`, [kt.id])).rows[0].metric_value == 15, 'heads cannot change a task\'s KPI amount');
+const sumLeads = async () => Number((await as('kern', `select coalesce(sum(value), 0) s from metric_actuals where metric_id = $1`, [leadsMetric])).rows[0].s);
+const before = await sumLeads();
+await as('mark', `update tasks set status = 'done' where id = $1`, [kt.id]);
+const contrib = (await as('mark', `select * from metric_actuals where task_id = $1`, [kt.id])).rows;
+ok(contrib.length === 1 && Number(contrib[0].value) === 15 && contrib[0].entered_by === ids.mark, 'ticking the task adds +15, credited to Mark');
+ok(await sumLeads() === before + 15, 'KPI total goes up by 15');
+await as('mark', `update tasks set status = 'in_progress' where id = $1`, [kt.id]);
+ok(await sumLeads() === before, 'unticking takes the 15 back off');
+await as('mark', `update tasks set status = 'done' where id = $1`, [kt.id]);
+await as('mark', `update tasks set title = 'Add 15 new leads (done)' where id = $1`, [kt.id]);
+ok(await sumLeads() === before + 15 && (await as('kern', `select count(*)::int n from metric_actuals where task_id = $1`, [kt.id])).rows[0].n === 1, 're-ticking and editing never double-counts');
+await as('kern', `update tasks set metric_value = 12 where id = $1`, [kt.id]);
+ok(await sumLeads() === before + 12, 'admin correcting the amount updates the KPI');
+const kLog = (await as('kern', `select summary from activity_log where entity = 'actual' order by id desc limit 1`)).rows[0].summary;
+ok(kLog.includes('from task'), `activity log says why: "${kLog}"`);
+await as('kern', `delete from tasks where id = $1`, [kt.id]);
+ok(await sumLeads() === before, 'deleting the task removes its contribution');
+
+console.log('Ask-how-many KPI tasks');
+const sentMetric = (await db.query(`select id from metrics where name = 'Emails sent'`)).rows[0].id;
+const sumSent = async () => Number((await as('kern', `select coalesce(sum(value), 0) s from metric_actuals where metric_id = $1`, [sentMetric])).rows[0].s);
+ok(!!(await fails('mark', `insert into tasks (department_id, title, metric_id, metric_ask) values ($1, 'x', $2, true)`, [D.lg, sentMetric])) || (await as('mark', `select metric_ask from tasks where title = 'x'`)).rows.every((r) => !r.metric_ask), 'heads cannot create ask-tasks');
+const ask = (await as('kern', `insert into tasks (department_id, title, assigned_to, metric_id, metric_ask) values ($1, 'Send outreach batch', $2, $3, true) returning *`, [D.lg, ids.mark, sentMetric])).rows[0];
+ok(ask.metric_ask === true && ask.metric_value === null, 'admin creates an ask-task with no suggested amount');
+ok(!!(await fails('mark', `update tasks set status = 'done' where id = $1`, [ask.id])), 'ticking an ask-task without a number is refused');
+ok((await as('mark', `update tasks set metric_reported = 99 where id = $1 returning metric_reported`, [ask.id])).rows[0].metric_reported === null, 'heads cannot set the number without ticking');
+const s0 = await sumSent();
+await as('mark', `update tasks set status = 'done', metric_reported = 47 where id = $1`, [ask.id]);
+const c2 = (await as('kern', `select value, entered_by from metric_actuals where task_id = $1`, [ask.id])).rows[0];
+ok(Number(c2.value) === 47 && c2.entered_by === ids.mark && await sumSent() === s0 + 47, 'ticking with "47" adds 47 emails, credited to Mark');
+ok(Number((await as('mark', `update tasks set metric_reported = 500 where id = $1 returning metric_reported`, [ask.id])).rows[0].metric_reported) === 47, 'heads cannot change the number after ticking');
+await as('mark', `update tasks set status = 'in_progress' where id = $1`, [ask.id]);
+ok(await sumSent() === s0 && (await as('kern', `select metric_reported from tasks where id = $1`, [ask.id])).rows[0].metric_reported === null, 'unticking removes the 47 and clears the number');
+await as('mark', `update tasks set status = 'done', metric_reported = 52 where id = $1`, [ask.id]);
+ok(await sumSent() === s0 + 52, 're-ticking with a corrected number (52) counts only 52');
+await as('kern', `update tasks set metric_reported = 50 where id = $1`, [ask.id]);
+ok(await sumSent() === s0 + 50, 'admin can correct the number afterwards (50)');
+const sug = (await as('kern', `insert into tasks (department_id, title, metric_id, metric_ask, metric_value) values ($1, 'Follow-ups', $2, true, 20) returning id`, [D.lg, sentMetric])).rows[0];
+await as('mark', `update tasks set status = 'done' where id = $1`, [sug.id]);
+ok(await sumSent() === s0 + 70, 'with a suggested amount (20), ticking without a number uses the suggestion');
+
+console.log('Daily recurring tasks');
+await as('kern', `insert into task_templates (department_id, title, default_assignee, recurrence, metric_id, metric_value) select $1, 'Update lead tracker', $2, 'weekdays', id, 3 from metrics where name = 'Leads moved to next stage'`, [D.lg, ids.mark]);
+await as('kern', `insert into task_templates (department_id, title, recurrence, days_of_week) values ($1, 'Monday lead push', 'specific_days', '{1}')`, [D.lg]);
+await as('kern', `insert into task_templates (department_id, title, recurrence) values ($1, 'Check Slack', 'daily')`, [D.aca]);
+await as('kern', `insert into task_templates (department_id, title, recurrence, metric_id, metric_ask) select $1, 'Send outreach batch', 'weekdays', id, true from metrics where name = 'Emails sent'`, [D.lg]);
+ok(!!(await fails('mark', `insert into task_templates (department_id, title) values ($1, 'x')`, [D.lg])), 'heads cannot create templates');
+ok(!!(await fails('mark', `select generate_daily_tasks('2026-12-07')`)), 'heads cannot call the generator directly');
+await db.exec(`reset role`);
+const mon = (await db.query(`select generate_daily_tasks('2026-12-07') n`)).rows[0].n; // Monday
+const again = (await db.query(`select generate_daily_tasks('2026-12-07') n`)).rows[0].n;
+const sat = (await db.query(`select generate_daily_tasks('2026-12-05') n`)).rows[0].n; // Saturday
+ok(mon === 4 && again === 0, `Monday creates 4 tasks, running again creates ${again} (no duplicates)`);
+ok((await db.query(`select metric_ask from tasks where title = 'Send outreach batch' and for_date = '2026-12-07'`)).rows[0].metric_ask === true, 'generated task keeps "ask how many"');
+ok(sat === 1, 'Saturday creates only the daily (not weekday / Monday) task');
+const gen = (await db.query(`select * from tasks where title = 'Update lead tracker' and for_date = '2026-12-07'`)).rows[0];
+ok(gen.assigned_to === ids.mark && gen.due_date && gen.created_by === null, 'generated task gets default assignee, due date and no creator');
+ok(gen.metric_id !== null && Number(gen.metric_value) === 3, 'generated task keeps the template\'s KPI link (+3)');
+const forged = (await as('mark', `insert into tasks (department_id, title, template_id, for_date) select $1, 'fake', id, '2026-12-08' from task_templates limit 1 returning template_id`, [D.lg])).rows[0];
+ok(forged.template_id === null, 'clients cannot create fake template instances');
+const n1 = (await as('carol', `select ensure_today_tasks() n`)).rows[0].n;
+const n2 = (await as('carol', `select ensure_today_tasks() n`)).rows[0].n;
+ok(n2 === 0, `ensure_today_tasks is idempotent (first ${n1}, then ${n2})`);
+ok((await as('stranger', `select ensure_today_tasks() n`)).rows[0].n >= 0, 'ensure_today_tasks is harmless for users with no departments');
+
+console.log('Add-on: hand-offs, owner tags, shared inbox');
+const leadsId = (await db.query(`select id from metrics where name = 'New leads added'`)).rows[0].id;
+const ha = (await as('kern', `insert into tasks (department_id, title, assigned_to) values ($1, 'Film raw footage', $2) returning id`, [D.mkt, ids.kai])).rows[0];
+const hb = (await as('kern', `insert into tasks (department_id, title, assigned_to, linked_task_id) values ($1, 'Approve the reel', $2, $3) returning id`, [D.mkt, ids.kern, ha.id])).rows[0];
+ok((await as('kern', `select linked_task_id from tasks where id = $1`, [ha.id])).rows[0].linked_task_id === hb.id, 'hand-off: linking the second task links both ways');
+ok((await as('kern', `select count(*)::int n from activity_log where entity = 'task' and action = 'edited' and entity_id = $1`, [ha.id])).rows[0].n === 0, 'linking adds no "edited" noise to the activity log');
+await as('kai', `update tasks set status = 'done' where id = $1`, [ha.id]);
+ok((await as('kern', `select status from tasks where id = $1`, [hb.id])).rows[0].status === 'todo', 'each side of a hand-off is tracked separately');
+const fake = (await as('mark', `insert into tasks (department_id, title, linked_task_id) values ($1, 'x', $2) returning linked_task_id`, [D.lg, ha.id])).rows[0];
+ok(fake.linked_task_id === null, 'only Kern links hand-off tasks');
+const kt2 = (await as('kern', `insert into tasks (department_id, title, assigned_to, metric_id, metric_value) values ($1, 'Add leads', $2, $3, 5) returning id`, [D.lg, ids.mark, leadsId])).rows[0];
+await as('mark', `update tasks set status = 'done' where id = $1`, [kt2.id]);
+ok(Number((await as('kern', `select value from metric_actuals where task_id = $1`, [kt2.id])).rows[0].value) === 5, 'KPI-linked tasks still count after the add-on');
+
+const tagged = (await as('kern', `insert into tasks (department_id, title) values ($1, '[Mark] Call back Acme') returning assigned_to`, [D.lg])).rows[0];
+ok(tagged.assigned_to === ids.mark, 'owner tag "[Mark] …" sets the owner');
+const tagOther = (await as('kern', `insert into tasks (department_id, title) values ($1, '[Kai] Not her department') returning assigned_to`, [D.lg])).rows[0];
+ok(tagOther.assigned_to === null, 'owner tag ignored for someone outside the department');
+
+await as('kern', `insert into task_templates (department_id, title, default_assignee, recurrence) values ($1, 'Mark daily find', $2, 'weekdays')`, [D.lg, ids.mark]);
+await as('kern', `insert into task_templates (department_id, title, default_assignee, recurrence, linked_template_id) select $1, 'Kern daily review', $2, 'weekdays', id from task_templates where title = 'Mark daily find'`, [D.lg, ids.kern]);
+await db.exec(`reset role`);
+await db.query(`select generate_daily_tasks('2026-12-08')`);
+const pair = (await db.query(`select title, (select title from tasks x where x.id = t.linked_task_id) partner from tasks t where for_date = '2026-12-08' and title in ('Mark daily find', 'Kern daily review') order by title`)).rows;
+ok(pair.length === 2 && pair[0].partner === 'Mark daily find' && pair[1].partner === 'Kern daily review', 'daily generator creates linked hand-off pairs');
+ok((await db.query(`select count(*)::int n from activity_log where entity = 'task' and summary in ('Mark daily find', 'Kern daily review')`)).rows[0].n === 0, 'linking generated pairs adds no activity-log noise');
+const seedT = (await db.query(`select count(*)::int n, bool_or(active) any_active from task_templates where title in ('Qualify new leads', 'Complete student check-ins', 'Review and polish today''s drafts')`)).rows[0];
+ok(seedT.n === 3 && seedT.any_active === false, 'starter templates are added paused');
+ok((await db.query(`select count(*)::int n from metrics where name in ('Leads qualified', 'Sessions held', 'Warm replies handled within 24h')`)).rows[0].n === 3, 'suggested KPIs added');
+ok((await db.query(`select count(*)::int n from metrics where name ilike 'Calls booked'`)).rows[0].n === 1, 'existing KPIs are not duplicated (Calls booked)');
+ok((await db.query(`select count(*)::int n from information_schema.columns where table_schema = 'public' and column_name in ('kind', 'owner_type', 'source_type', 'actor_type')`)).rows[0].n === 0, 'no AI / Staff-vs-AI columns exist');
+
+await as('kern', `insert into inbox_activity (date, mailbox, label, item_count) values ('2026-12-04', 'hello', 'Staff-MG', 12), ('2026-12-04', 'support', 'Assigned/Carol', 5), ('2026-12-04', 'support', 'Staff-CDJ', 2)`);
+const inbox = Object.fromEntries((await as('kern', `select label, owner_id, department_id from inbox_activity`)).rows.map((r) => [r.label, r]));
+ok(inbox['Staff-MG'].owner_id === ids.mark && inbox['Staff-MG'].department_id === D.lg, 'inbox label Staff-MG → Mark, Lead Generation');
+ok(inbox['Assigned/Carol'].owner_id === ids.carol && inbox['Assigned/Carol'].department_id === D.aca, 'inbox label Assigned/Carol → Carol, Academy Coaching');
+ok(inbox['Staff-CDJ'].owner_id === ids.carol, 'all-initials label Staff-CDJ → Carol');
+const markInbox = (await as('mark', `select label from inbox_activity order by label`)).rows.map((r) => r.label);
+ok(JSON.stringify(markInbox) === '["Staff-MG"]', 'Mark sees only inbox counts for his departments');
+ok(!!(await fails('mark', `insert into inbox_activity (date, mailbox, label, item_count) values ('2026-12-04', 'hello', 'Staff-MG', 99)`)), 'only Kern enters inbox counts');
+
+console.log('Role names');
+const roleOf = async (who) => (await db.query(`select p.role, r.name from profiles p left join role_names r on r.id = p.role_name_id where p.id = $1`, [ids[who]])).rows[0];
+ok((await roleOf('kern')).name === 'Admin' && (await roleOf('mark')).name === 'Department head', 'everyone starts with Admin / Department head');
+ok(!!(await fails('mark', `insert into role_names (name, access) values ('Boss', 'admin')`)), 'heads cannot create role names');
+ok((await db.query(`select string_agg(name, ', ' order by sort_order) n from role_names`)).rows[0].n === 'Admin, Department head, Marketing Head, Academy Coach, Lead Generation Specialist', 'starting roles include Marketing Head, Academy Coach, Lead Generation Specialist');
+for (const [who, rn] of [['kai', 'Marketing Head'], ['carol', 'Academy Coach'], ['mark', 'Lead Generation Specialist']]) {
+  await as('kern', `update profiles set role_name_id = (select id from role_names where name = $2) where id = $1`, [ids[who], rn]);
+}
+ok((await roleOf('kai')).name === 'Marketing Head' && (await roleOf('carol')).name === 'Academy Coach' && (await roleOf('mark')).name === 'Lead Generation Specialist' && (await roleOf('mark')).role === 'head', 'Kai, Carol and Mark get their roles with own-department access');
+await as('kern', `insert into role_names (name, access, sort_order) values ('Team Lead', 'head', 6), ('Co-founder', 'admin', 7)`);
+ok(!!(await fails('kern', `insert into role_names (name, access) values ('team lead ', 'head')`)), 'role names must be unique');
+await as('kern', `update profiles set role_name_id = (select id from role_names where name = 'Team Lead') where id = $1`, [ids.mark]);
+let r = await roleOf('mark');
+ok(r.name === 'Team Lead' && r.role === 'head', 'Mark becomes "Team Lead" with own-department access');
+ok(JSON.stringify(await slugs('mark')) === '["lead-generation"]', 'Mark still sees only Lead Generation');
+await as('kern', `update profiles set role_name_id = (select id from role_names where name = 'Co-founder') where id = $1`, [ids.carol]);
+ok((await roleOf('carol')).role === 'admin' && (await slugs('carol')).length === 3, 'a full-access role ("Co-founder") gives Carol full access');
+await as('kern', `update role_names set access = 'head' where name = 'Co-founder'`);
+ok((await roleOf('carol')).role === 'head' && JSON.stringify(await slugs('carol')) === '["academy-coaching"]', 'changing the role to own-departments takes Carol back to her department only');
+await as('kern', `update role_names set name = 'Team Member' where name = 'Department head'`);
+await as('kern', `update role_names set name = 'Marketing Lead' where name = 'Marketing Head'`);
+ok((await roleOf('kai')).name === 'Marketing Lead' && (await roleOf('kai')).role === 'head', 'renaming a role keeps everyone on it');
+ok(!!(await fails('kern', `delete from role_names where name = 'Team Lead'`)), 'a role still assigned to someone cannot be deleted');
+ok(!!(await fails('kern', `update profiles set role_name_id = (select id from role_names where name = 'Team Lead') where id = $1`, [ids.kern])), 'Kern cannot remove the last full-access person');
+ok(!!(await fails('kern', `update role_names set access = 'head' where name = 'Admin'`)), 'the last full-access role cannot be downgraded');
+await db.exec(`reset role`);
+await db.query(`insert into auth.users (id, email) values ('00000000-0000-0000-0000-0000000000aa', 'new@example.com')`);
+ok((await db.query(`select r.name from profiles p join role_names r on r.id = p.role_name_id where p.email = 'new@example.com'`)).rows[0].name === 'Team Member', 'new sign-ins get the first own-departments role');
+
+console.log('Mandatory calendar sync');
+await db.exec(`reset role`);
+await db.query(`update profiles set role_name_id = (select id from role_names where name = 'Admin') where id = $1`, [ids.kern]);
+await db.query(`insert into calendar_secrets (user_id, refresh_token) values ($1, 'secret-token')`, [ids.mark]);
+await db.query(`insert into calendar_events (user_id, google_event_id, calendar_id, title, start_date) values ($1, 'ev1', 'primary', 'Discovery call', current_date), ($2, 'ev2', 'primary', 'Coaching', current_date)`, [ids.mark, ids.carol]);
+ok(JSON.stringify((await as('mark', `select title from calendar_events`)).rows.map((r) => r.title)) === '["Discovery call"]', 'Mark sees only his own calendar events');
+ok((await as('kern', `select count(*)::int n from calendar_events`)).rows[0].n === 2, 'Kern sees everyone\'s calendar events');
+ok((await as('mark', `select * from calendar_secrets`)).rows.length === 0 && (await as('kern', `select * from calendar_secrets`)).rows.length === 0, 'Google tokens are unreadable from the app, even by Kern');
+ok(!!(await fails('mark', `insert into calendar_connections (user_id) values ($1)`, [ids.mark])), 'heads cannot fake a connection');
+ok((await as('mark', `select status from calendar_connections`)).rows.length === 1, 'Mark can see his own connection status');
+await db.exec(`reset role`);
+await db.query(`update calendar_connections set status = 'revoked' where user_id = $1`, [ids.mark]);
+ok((await slugs('mark')).length === 0, 'with his calendar disconnected, Mark sees no departments');
+ok(!!(await fails('mark', `insert into tasks (department_id, title) values ($1, 'x')`, [D.lg])), '…and cannot add tasks');
+ok((await as('mark', `select count(*)::int n from tasks`)).rows[0].n === 0, '…or read tasks');
+ok((await as('mark', `select id from profiles where id = $1`, [ids.mark])).rows.length === 1, '…but can still load his own profile (to see the connect screen)');
+ok((await db.query(`select action from activity_log where entity = 'calendar' order by id desc limit 1`)).rows[0].action === 'lost', 'losing the connection is logged');
+await db.query(`update calendar_connections set status = 'connected' where user_id = $1`, [ids.mark]);
+ok(JSON.stringify(await slugs('mark')) === '["lead-generation"]', 'reconnecting restores access');
+await db.query(`delete from calendar_connections where user_id = $1`, [ids.kern]);
+ok((await slugs('kern')).length === 3, 'Kern (full access) is never blocked, even without a calendar');
+const evTask = (await as('kern', `insert into tasks (department_id, title, calendar_event_id) values ($1, '[Mark] Call Acme', 'gev-1') returning id`, [D.lg])).rows[0];
+ok(!!(await fails('kern', `insert into tasks (department_id, title, calendar_event_id) values ($1, 'dup', 'gev-1')`, [D.lg])) && !!evTask, 'each calendar event makes at most one task');
+
+console.log(`\nAll ${passed} checks passed.`);

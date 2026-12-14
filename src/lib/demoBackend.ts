@@ -1,0 +1,525 @@
+// Demo mode: runs entirely in the browser with sample data (saved in localStorage).
+// It mimics the database rules (who can see what, server-set timestamps) so the
+// dashboard can be tried before Supabase is set up. Nothing here is sent anywhere.
+import type { Activity, Backend, CalendarConnection, CalendarEvent, Department, InboxActivity, InboxInput, Metric, RoleName, MetricActual, Profile, Report, Store, Target, Task, TaskStatus, TaskTemplate } from './types';
+import { addDays, dayOfWeek, manilaDay, today, weekStart } from './time';
+
+const KEY = 'ra-dashboard-demo-v10';
+const USER_KEY = 'ra-dashboard-demo-user';
+type Db = Omit<Store, 'me'>;
+
+const uid = () => crypto.randomUUID();
+const now = () => new Date().toISOString();
+/** ISO timestamp for a Manila day at hh:mm local time. */
+const at = (day: string, hh: number, mm = 0) => new Date(`${day}T${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}:00+08:00`).toISOString();
+
+function sampleData(): Db {
+  const t0 = today();
+  // Role names Kern can rename or add to in People & setup; each grants full or own-department access.
+  const roleNames: RoleName[] = [
+    { id: uid(), name: 'Admin', access: 'admin', sort_order: 1 },
+    { id: uid(), name: 'Department head', access: 'head', sort_order: 2 },
+    { id: uid(), name: 'Marketing Head', access: 'head', sort_order: 3 },
+    { id: uid(), name: 'Academy Coach', access: 'head', sort_order: 4 },
+    { id: uid(), name: 'Lead Generation Specialist', access: 'head', sort_order: 5 },
+  ];
+  const P = (full_name: string, email: string, roleName: string): Profile => {
+    const rn = roleNames.find((x) => x.name === roleName)!;
+    return { id: uid(), full_name, email, role: rn.access, active: true, created_at: now(), role_name_id: rn.id };
+  };
+  const kern = P('Kern Muñoz', 'kern@demo.local', 'Admin');
+  const kai = P('Kai Ann Calantog', 'kai@demo.local', 'Marketing Head');
+  const carol = P('Carol De Jesus', 'carol@demo.local', 'Academy Coach');
+  const mark = P('Mark Garcia', 'mark@demo.local', 'Lead Generation Specialist');
+  const people = [kern, kai, carol, mark];
+  const D = (name: string, slug: string, sort_order: number): Department => ({ id: uid(), name, slug, sort_order });
+  const mkt = D('Marketing', 'marketing', 1), aca = D('Academy', 'academy-coaching', 2);
+  const lg = D('Lead Generation', 'lead-generation', 3); // includes email outreach
+  const heads = [{ department_id: mkt.id, user_id: kai.id }, { department_id: aca.id, user_id: carol.id }, { department_id: lg.id, user_id: mark.id }];
+
+  const metrics: Metric[] = [];
+  const M = (d: Department, name: string, unit: string, period: Metric['period'], aggregation: Metric['aggregation'] = 'sum', higher_is_better = true) => {
+    const m: Metric = { id: uid(), department_id: d.id, name, unit, period, aggregation, higher_is_better, active: true, sort_order: metrics.length };
+    metrics.push(m); return m;
+  };
+  const content = M(mkt, 'Content published', 'posts', 'weekly');
+  const deadlines = M(mkt, 'Deadlines met on time', '%', 'weekly', 'average');
+  const scheduled = M(mkt, 'Posts scheduled for next week', 'posts', 'weekly', 'latest');
+  const slack = M(aca, 'Slack response time', 'min', 'daily', 'average', false);
+  const sessions = M(aca, 'Confirmed coaching sessions', 'sessions', 'weekly');
+  const members = M(aca, 'New VA Academy members', 'members', 'weekly');
+  const leads = M(lg, 'New leads added', 'leads', 'weekly');
+  const moved = M(lg, 'Leads moved to next stage', 'leads', 'weekly');
+  const tracker = M(lg, 'Lead tracker complete', '%', 'weekly', 'latest');
+  const sent = M(lg, 'Emails sent', 'emails', 'weekly');
+  const reply = M(lg, 'Reply rate', '%', 'weekly', 'average');
+  const calls = M(lg, 'Calls booked', 'calls', 'weekly');
+  const qualified = M(lg, 'Leads qualified', 'leads', 'weekly');
+
+  const ws = weekStart(t0);
+  const targets: Target[] = ([[content, 3], [deadlines, 90], [scheduled, 3], [slack, 30], [sessions, 8], [members, 5], [leads, 15], [moved, 10], [tracker, 100], [sent, 250], [reply, 8], [calls, 3], [qualified, 10]] as [Metric, number][])
+    .map(([m, v]) => ({ id: uid(), metric_id: m.id, period_start: addDays(ws, -28), period_end: null, target_value: v, set_by: kern.id, created_at: now() }));
+
+  const actuals: MetricActual[] = [];
+  const A = (m: Metric, date: string, value: number, by: Profile) => { if (date <= t0) actuals.push({ id: uid(), metric_id: m.id, date, value, entered_by: by.id, task_id: null, created_at: at(date, 18) }); };
+  for (let i = 0; i < 21; i++) {
+    const d = addDays(t0, -i); const dow = dayOfWeek(d);
+    if (dow === 0 || dow === 6) continue;
+    A(reply, d, 6 + ((i * 3) % 5), mark);
+    A(slack, d, 18 + ((i * 11) % 25), carol);
+    if (dow === 2 || dow === 4) { A(sessions, d, 2, carol); }
+    if (dow === 3) { A(calls, d, 1, mark); A(members, d, 2, carol); }
+    if (dow === 5) { A(deadlines, d, 85 + (i % 3) * 5, kai); A(tracker, d, 92, mark); A(scheduled, d, 2, kai); A(calls, d, 1, mark); }
+  }
+
+  const templates: TaskTemplate[] = [];
+  const T = (d: Department, title: string, who: Profile, recurrence: TaskTemplate['recurrence'] = 'weekdays', days_of_week: number[] = [], kpi?: [Metric, number | null, boolean?]) => {
+    const t: TaskTemplate = { id: uid(), department_id: d.id, title, notes: null, default_assignee: who.id, recurrence, days_of_week, active: true, sort_order: templates.length, metric_id: kpi?.[0].id ?? null, metric_value: kpi?.[1] ?? null, metric_ask: !!kpi?.[2], linked_template_id: null };
+    templates.push(t); return t;
+  };
+  const pairT = (a: TaskTemplate, b: TaskTemplate) => { a.linked_template_id = b.id; b.linked_template_id = a.id; };
+  T(mkt, 'Reply to comments and DMs', kai); T(mkt, 'Publish this week’s content piece', kai, 'specific_days', [2, 4], [content, 1]); T(mkt, 'Schedule next week’s posts', kai, 'specific_days', [5]);
+  T(aca, 'Check Slack and answer member questions', carol, 'daily'); T(aca, 'Confirm tomorrow’s coaching sessions', carol); T(aca, 'Update VA Academy Members Notion tab', carol);
+  T(lg, 'Add 15 new leads', mark, 'specific_days', [1], [leads, 15]); T(lg, 'Move qualified leads to next stage', mark, 'weekdays', [], [moved, 2]); T(lg, 'Update the lead tracker', mark);
+  T(lg, 'Send outreach batch', mark, 'weekdays', [], [sent, 45, true]); T(lg, 'Send follow-ups due today', mark); T(lg, 'Log replies and book calls', mark);
+  T(lg, 'Qualify new leads', mark, 'weekdays', [], [qualified, 3]);
+  // A hand-off pair: Kai films the weekly reel on Thursday → Kern approves it the same day.
+  pairT(T(mkt, 'Film raw footage for this week’s reel', kai, 'specific_days', [4]), T(mkt, 'Approve this week’s reel before posting', kern, 'specific_days', [4]));
+
+  const tasks: Task[] = [];
+  const mk = (p: Partial<Task> & Pick<Task, 'department_id' | 'title'>): Task => {
+    const t: Task = { id: uid(), notes: null, assigned_to: null, created_by: kern.id, due_date: null, started_at: null, completed_at: null, completed_by: null, status: 'todo', template_id: null, for_date: null, duration_seconds: null, created_at: now(), updated_at: now(), metric_id: null, metric_value: null, metric_ask: false, metric_reported: null, linked_task_id: null, source_label: null, calendar_event_id: null, ...p };
+    if (t.status === 'done' && t.metric_ask) t.metric_reported = Math.max(0, (t.metric_value ?? 40) + ((t.title.length * 7 + (t.due_date ?? '').length) % 15) - 7);
+    t.duration_seconds = t.started_at && t.completed_at ? Math.round((+new Date(t.completed_at) - +new Date(t.started_at)) / 1000) : null;
+    if (t.status === 'done' && t.metric_id) actuals.push({ id: uid(), metric_id: t.metric_id, date: manilaDay(t.completed_at!), value: (t.metric_ask ? t.metric_reported : t.metric_value)!, entered_by: t.completed_by, task_id: t.id, created_at: t.completed_at! });
+    tasks.push(t); return t;
+  };
+  // History: template instances for the past 10 days, mostly done.
+  for (let i = 10; i >= 1; i--) {
+    const d = addDays(t0, -i);
+    for (const tpl of templates) {
+      if (!matches(tpl, d)) continue;
+      const by = tpl.default_assignee!;
+      const skip = (i + tpl.sort_order) % 9 === 0;
+      const start = 9 + (tpl.sort_order % 6); const len = 20 + ((i * 13 + tpl.sort_order * 7) % 70);
+      mk({ department_id: tpl.department_id, title: tpl.title, assigned_to: by, due_date: d, template_id: tpl.id, for_date: d, created_by: null, created_at: at(d, 5), metric_id: tpl.metric_id, metric_value: tpl.metric_value, metric_ask: tpl.metric_ask,
+        ...(skip ? {} : { status: 'done' as TaskStatus, started_at: at(d, start), completed_at: new Date(+new Date(at(d, start)) + len * 60000).toISOString(), completed_by: by }) });
+    }
+  }
+  linkPairs(tasks, templates);
+  // One-off tasks.
+  mk({ department_id: mkt.id, title: 'Draft December newsletter', assigned_to: kai.id, due_date: addDays(t0, 2) });
+  mk({ department_id: mkt.id, title: 'Refresh website testimonials', assigned_to: kai.id, due_date: addDays(t0, -2), status: 'in_progress', started_at: at(addDays(t0, -2), 14) });
+  mk({ department_id: aca.id, title: 'Prepare onboarding slides for new cohort', assigned_to: carol.id, due_date: addDays(t0, 4) });
+  mk({ department_id: lg.id, title: 'Clean duplicate leads in tracker', assigned_to: mark.id, due_date: addDays(t0, -1) });
+  mk({ department_id: lg.id, title: 'Write new cold email variant B', assigned_to: mark.id, due_date: addDays(t0, 1), status: 'in_progress', started_at: at(addDays(t0, -1), 15, 30) });
+  mk({ department_id: lg.id, title: 'Warm up new sending domain', assigned_to: mark.id, due_date: addDays(t0, -3), status: 'done', started_at: at(addDays(t0, -4), 10), completed_at: at(addDays(t0, -4), 11, 10), completed_by: mark.id });
+  mk({ department_id: aca.id, title: '[Carol] Mock interview batch 3', assigned_to: carol.id, due_date: addDays(t0, 2), source_label: 'Calendar · Academy – Carol' });
+  mk({ department_id: lg.id, title: 'Reply to warm lead from Acme (hello@)', assigned_to: mark.id, due_date: t0, source_label: 'hello@ · Staff-MG' });
+
+  // Shared inbox counts by Gmail label (would come from Gmail once connected).
+  const inbox: InboxActivity[] = [];
+  const I = (date: string, mailbox: 'hello' | 'support', label: string, item_count: number, owner: Profile | null, department_id: string | null) =>
+    inbox.push({ id: uid(), date, mailbox, label, item_count, owner_id: owner?.id ?? null, department_id, note: null, entered_by: kern.id, created_at: at(date, 19) });
+  for (let i = 1; i <= 10; i++) {
+    const d = addDays(t0, -i); if ([0, 6].includes(dayOfWeek(d))) continue;
+    I(d, 'hello', 'Staff-MG', 8 + (i * 5) % 7, mark, lg.id);
+    I(d, 'support', 'Assigned/Carol', 4 + (i * 3) % 4, carol, aca.id);
+    I(d, 'support', 'Assigned/Kai', 2 + (i * 5) % 4, kai, mkt.id);
+  }
+
+  const reports: Report[] = [];
+  for (let i = 1; i <= 8; i++) {
+    const d = addDays(t0, -i); if ([0, 6].includes(dayOfWeek(d))) continue;
+    for (const [dept, who, done] of [[mkt, kai, 'Published 1 reel, replied to all comments, touched base on 3 applications.'], [aca, carol, 'Ran 2 coaching sessions, updated the Members tab, answered Slack within 20 min.'], [lg, mark, 'Added 4 leads, moved 2 to discovery call stage. Sent 45 emails, 3 replies, booked 1 call.']] as [Department, Profile, string][]) {
+      if ((i + dept.sort_order) % 5 === 0) continue;
+      reports.push({ id: uid(), department_id: dept.id, author_id: who.id, type: 'daily', report_date: d, done_today: done, blockers: i % 3 === 0 ? 'Waiting on design assets.' : '', next_steps: 'Continue daily tasks; follow up on open items.', created_at: at(d, 18, 30), updated_at: at(d, 18, 30) });
+    }
+  }
+  const activity: Activity[] = tasks.filter((t) => t.completed_at).sort((a, b) => a.completed_at!.localeCompare(b.completed_at!)).slice(-40)
+    .map((t, i) => ({ id: i + 1, user_id: t.completed_by, department_id: t.department_id, action: 'completed', entity: 'task', entity_id: t.id, summary: t.title, created_at: t.completed_at! })).reverse();
+  return { profiles: people, departments: [mkt, aca, lg], heads, tasks, templates, metrics, targets, actuals, reports, activity, inbox, roleNames, calendarConnections: [], calendarEvents: [] };
+}
+
+/**
+ * Starting roster: only the admin (Kern). The sample work is kept so the pages have something
+ * to show, but it is no longer assigned to anyone; people are added again from People & setup.
+ */
+function seed(): Db {
+  const db = sampleData();
+  const keep = new Set(db.profiles.filter((p) => p.role === 'admin').map((p) => p.id));
+  const k = (id: string | null) => (id && keep.has(id) ? id : null);
+  db.profiles = db.profiles.filter((p) => keep.has(p.id));
+  db.heads = [];
+  db.tasks = db.tasks.map((t) => ({ ...t, assigned_to: k(t.assigned_to), completed_by: k(t.completed_by), created_by: k(t.created_by) }));
+  db.templates = db.templates.map((t) => ({ ...t, default_assignee: k(t.default_assignee) }));
+  db.actuals = db.actuals.map((a) => ({ ...a, entered_by: k(a.entered_by) }));
+  db.inbox = db.inbox.map((i) => ({ ...i, owner_id: k(i.owner_id) }));
+  db.reports = db.reports.filter((r) => keep.has(r.author_id)); // daily reports were written by the removed heads
+  db.activity = db.activity.filter((a) => !a.user_id || keep.has(a.user_id));
+  return db;
+}
+
+/** Link same-day instances of linked templates (both ways), like the database generator. */
+function linkPairs(tasks: Task[], templates: TaskTemplate[]) {
+  for (const a of tasks) {
+    if (a.linked_task_id || !a.template_id || !a.for_date) continue;
+    const ta = templates.find((x) => x.id === a.template_id);
+    const b = tasks.find((x) => x !== a && x.for_date === a.for_date && x.template_id && !x.linked_task_id
+      && (ta?.linked_template_id === x.template_id || templates.find((y) => y.id === x.template_id)?.linked_template_id === a.template_id));
+    if (b) { a.linked_task_id = b.id; b.linked_task_id = a.id; }
+  }
+}
+
+function matches(t: TaskTemplate, day: string) {
+  const dow = dayOfWeek(day);
+  return t.active && (t.recurrence === 'daily' || (t.recurrence === 'weekdays' && dow >= 1 && dow <= 5) || (t.recurrence === 'specific_days' && t.days_of_week.includes(dow)));
+}
+
+export function createDemoBackend(): Backend {
+  let db: Db = (() => { try { const s = localStorage.getItem(KEY); if (s) return JSON.parse(s) as Db; } catch { /* reseed */ } return seed(); })();
+  let userId: string | null = localStorage.getItem(USER_KEY);
+  const listeners = new Set<() => void>();
+  const authListeners = new Set<() => void>();
+  const save = () => { localStorage.setItem(KEY, JSON.stringify(db)); listeners.forEach((l) => l()); };
+  const me = () => db.profiles.find((p) => p.id === userId && p.active);
+  const isAdmin = () => me()?.role === 'admin';
+  // Mirrors the database: heads need a connected Google Calendar to reach department data.
+  const calendarOk = (id: string | null) => db.calendarConnections.some((c) => c.user_id === id && c.status === 'connected');
+  const canAccess = (deptId: string) => !!me() && (isAdmin() || (calendarOk(userId) && db.heads.some((h) => h.user_id === userId && h.department_id === deptId)));
+  const deny = () => { throw new Error('You do not have access to do that.'); };
+  const log = (action: string, entity: string, department_id: string | null, summary: string, entity_id: string | null = null) =>
+    db.activity.unshift({ id: Date.now() + Math.random(), user_id: userId, department_id, action, entity, entity_id, summary, created_at: now() });
+  /** Owner tag "[Carol] …" picks the owner when none is set (mirrors the database). */
+  const ownerFromTag = (title: string, deptId: string) => {
+    const tag = /^\s*\[([^\]]+)\]/.exec(title)?.[1]?.trim().toLowerCase();
+    if (!tag) return null;
+    return db.profiles.find((p) => p.active && (p.full_name || p.email).split(' ')[0].toLowerCase() === tag
+      && (p.role === 'admin' || db.heads.some((h) => h.user_id === p.id && h.department_id === deptId)))?.id ?? null;
+  };
+  /** Mirrors the database: someone active must keep full access, and some role must grant it. */
+  const checkAdmins = () => {
+    if (!db.profiles.some((p) => p.role === 'admin' && p.active)) throw new Error('At least one active person must keep full access.');
+    if (!db.roleNames.some((r) => r.access === 'admin')) throw new Error('Keep at least one role with full access.');
+  };
+  const defaultRole = (access: 'admin' | 'head') => [...db.roleNames].sort((a, b) => a.sort_order - b.sort_order).find((x) => x.access === access)?.id ?? null;
+  const metricDept = (id: string) => db.metrics.find((m) => m.id === id)?.department_id ?? '';
+  // Mirrors the database trigger: a finished KPI-linked task contributes its amount to the KPI.
+  const syncKpi = (t: Task) => {
+    const prev = db.actuals.find((a) => a.task_id === t.id);
+    db.actuals = db.actuals.filter((a) => a.task_id !== t.id);
+    const amount = t.metric_ask ? t.metric_reported : t.metric_value;
+    if (t.status !== 'done' || !t.metric_id || amount == null) return;
+    db.actuals.push({ id: prev?.id ?? uid(), metric_id: t.metric_id, date: manilaDay(t.completed_at!), value: amount, entered_by: t.completed_by, task_id: t.id, created_at: prev?.created_at ?? now() });
+    if (!prev || prev.value !== amount || prev.metric_id !== t.metric_id) {
+      const m = db.metrics.find((x) => x.id === t.metric_id);
+      log('entered', 'actual', t.department_id, `${m?.name}: +${amount} from task “${t.title}”`);
+    }
+  };
+
+  // --- pretend Google Calendar ---------------------------------------------
+  const DEMO_CALENDARS = (email: string) => [
+    { id: 'primary', name: email, primary: true },
+    { id: 'support-academy', name: 'Academy – Carol (support@)', primary: false },
+    { id: 'support-marketing', name: 'Marketing – Kai (support@)', primary: false },
+  ];
+  /** Sample events for the next week, shaped like each person's work. Tagged ones become tasks. */
+  function demoEvents(u: string): Omit<CalendarEvent, 'id' | 'user_id' | 'task_id'>[] {
+    const p = db.profiles.find((x) => x.id === u);
+    const first = (p?.full_name ?? '').split(' ')[0];
+    const plan: Record<string, [number, number | null, string, boolean?][]> = {
+      Mark: [[0, 9, 'Lead Generation weekly sync'], [0, 14, 'Discovery call — Acme Corp'], [1, null, `[Mark] Follow up with Brightline Media`], [2, 16, 'Dentist', true], [3, 11, 'Discovery call — Northwind'], [4, null, `[Mark] Clean up lead list before Monday`]],
+      Carol: [[0, 10, '[Carol] Mock interview batch 4'], [0, 15, 'VA Academy live coaching'], [1, 9, 'Student check-ins'], [2, null, '[Carol] Collect student wins for content'], [3, 15, 'VA Academy live coaching'], [4, 12, 'Lunch', true]],
+      Kai: [[0, 11, 'Content review with Kern'], [1, 14, '[Kai] Live session setup'], [2, 10, 'Shoot raw footage for reel'], [3, null, '[Kai] Send weekly performance note'], [4, 9, 'Gym', true]],
+    };
+    const items = plan[first] ?? [[0, 9, 'Team sync']];
+    const t0 = today();
+    let day = t0, i = 0;
+    const out: Omit<CalendarEvent, 'id' | 'user_id' | 'task_id'>[] = [];
+    // spread over the next weekdays
+    const weekdays: string[] = [];
+    while (weekdays.length < 5) { if (![0, 6].includes(dayOfWeek(day))) weekdays.push(day); day = addDays(day, 1); }
+    for (const [d, hh, title, priv] of items) {
+      const date = weekdays[d];
+      out.push({
+        google_event_id: `${u.slice(0, 8)}-${date}-${i++}`, title: priv ? 'Busy' : title, all_day: hh == null,
+        starts_at: hh == null ? null : at(date, hh), ends_at: hh == null ? null : at(date, hh + 1), start_date: date,
+        location: null, html_link: null, is_private: !!priv,
+      });
+    }
+    return out;
+  }
+  function demoSync(u: string) {
+    const conn = db.calendarConnections.find((c) => c.user_id === u);
+    if (!conn || conn.status !== 'connected') return;
+    const evs = demoEvents(u).map((e) => ({ ...e, id: uid(), user_id: u, task_id: null as string | null }));
+    for (const e of evs) {
+      if (e.is_private || !/^\s*\[[^\]]+\]/.test(e.title)) continue;
+      let task = db.tasks.find((t) => t.calendar_event_id === e.google_event_id);
+      if (!task) {
+        const tag = /^\s*\[([^\]]+)\]/.exec(e.title)![1].trim().toLowerCase();
+        const owner = db.profiles.find((p) => (p.full_name || p.email).split(' ')[0].toLowerCase() === tag);
+        const dept = db.heads.find((h) => h.user_id === owner?.id)?.department_id ?? db.heads.find((h) => h.user_id === u)?.department_id;
+        if (!dept) continue;
+        task = { id: uid(), department_id: dept, title: e.title, notes: null, assigned_to: owner?.id ?? null, created_by: null, due_date: e.start_date,
+          started_at: null, completed_at: null, completed_by: null, status: 'todo', template_id: null, for_date: null, duration_seconds: null,
+          created_at: now(), updated_at: now(), metric_id: null, metric_value: null, metric_ask: false, metric_reported: null,
+          linked_task_id: null, source_label: `Calendar · ${conn.calendar_name}`, calendar_event_id: e.google_event_id };
+        db.tasks.push(task);
+        db.activity.unshift({ id: Date.now() + Math.random(), user_id: null, department_id: dept, action: 'created', entity: 'task', entity_id: task.id, summary: `${task.title} (from calendar)`, created_at: now() });
+      }
+      e.task_id = task.id;
+    }
+    db.calendarEvents = db.calendarEvents.filter((x) => x.user_id !== u).concat(evs);
+    conn.last_synced_at = now(); conn.last_error = null;
+  }
+
+  function generateToday() {
+    const d = today(); let n = 0;
+    for (const t of db.templates) {
+      if (!matches(t, d) || db.tasks.some((x) => x.template_id === t.id && x.for_date === d)) continue;
+      db.tasks.push({ id: uid(), department_id: t.department_id, title: t.title, notes: t.notes, assigned_to: t.default_assignee, created_by: null, due_date: d, started_at: null, completed_at: null, completed_by: null, status: 'todo', template_id: t.id, for_date: d, duration_seconds: null, created_at: now(), updated_at: now(), metric_id: t.metric_id, metric_value: t.metric_value, metric_ask: t.metric_ask, metric_reported: null, linked_task_id: null, source_label: null, calendar_event_id: null });
+      n++;
+    }
+    if (n) linkPairs(db.tasks, db.templates);
+    if (n) save();
+  }
+
+  return {
+    mode: 'demo',
+    async currentUserId() { return me() ? userId : null; },
+    onAuthChange(cb) { authListeners.add(cb); return () => authListeners.delete(cb); },
+    async signInWithEmail() { throw new Error('Demo mode: pick a person below to view the dashboard as them.'); },
+    async signInWithGoogle() { throw new Error('Demo mode: pick a person below.'); },
+    async signOut() { userId = null; localStorage.removeItem(USER_KEY); authListeners.forEach((l) => l()); },
+    demoUsers: () => db.profiles.filter((p) => p.active),
+    demoRoleName: (p) => db.roleNames.find((r) => r.id === p.role_name_id)?.name ?? p.role,
+    async demoSignIn(id) { userId = id; localStorage.setItem(USER_KEY, id); authListeners.forEach((l) => l()); },
+
+    async load() {
+      const m = me(); if (!m) return null;
+      generateToday();
+      const depts = db.departments.filter((d) => canAccess(d.id));
+      const ok = new Set(depts.map((d) => d.id));
+      const visibleHeads = db.heads.filter((h) => ok.has(h.department_id));
+      const visibleUsers = new Set([m.id, ...visibleHeads.map((h) => h.user_id), ...db.profiles.filter((p) => p.role === 'admin').map((p) => p.id)]);
+      const mOk = new Set(db.metrics.filter((x) => ok.has(x.department_id)).map((x) => x.id));
+      return structuredClone({
+        me: m,
+        profiles: isAdmin() ? db.profiles : db.profiles.filter((p) => visibleUsers.has(p.id)),
+        departments: [...depts].sort((a, b) => a.sort_order - b.sort_order),
+        heads: visibleHeads,
+        tasks: db.tasks.filter((t) => ok.has(t.department_id)),
+        templates: db.templates.filter((t) => ok.has(t.department_id)),
+        metrics: db.metrics.filter((x) => ok.has(x.department_id)),
+        targets: db.targets.filter((t) => mOk.has(t.metric_id)),
+        actuals: db.actuals.filter((a) => mOk.has(a.metric_id)),
+        reports: db.reports.filter((r) => ok.has(r.department_id)),
+        activity: db.activity.filter((a) => isAdmin() || (a.department_id && ok.has(a.department_id))).slice(0, 300),
+        inbox: db.inbox.filter((r) => isAdmin() || (r.department_id && ok.has(r.department_id))),
+        roleNames: [...db.roleNames].sort((a, b) => a.sort_order - b.sort_order),
+        calendarConnections: db.calendarConnections.filter((c) => isAdmin() || c.user_id === m.id),
+        calendarEvents: db.calendarEvents.filter((e) => (isAdmin() || e.user_id === m.id) && e.start_date >= addDays(today(), -1)),
+      });
+    },
+    subscribe(cb) { listeners.add(cb); return () => listeners.delete(cb); },
+
+    async createTask(t) {
+      if (!canAccess(t.department_id)) deny();
+      const kpi = isAdmin() && t.metric_id && (t.metric_value != null || t.metric_ask) ? { metric_id: t.metric_id, metric_value: t.metric_value ?? null, metric_ask: !!t.metric_ask } : { metric_id: null, metric_value: null, metric_ask: false };
+      const task: Task = { id: uid(), notes: null, assigned_to: null, due_date: null, source_label: null, calendar_event_id: null, ...t, ...kpi, linked_task_id: null, created_by: userId, started_at: null, completed_at: null, completed_by: null, status: 'todo', template_id: null, for_date: null, duration_seconds: null, created_at: now(), updated_at: now(), metric_reported: null };
+      if (!task.assigned_to) task.assigned_to = ownerFromTag(task.title, task.department_id);
+      db.tasks.push(task);
+      if (isAdmin() && t.linked_task_id) { // hand-off pair: link both ways
+        const other = db.tasks.find((x) => x.id === t.linked_task_id);
+        if (other) { task.linked_task_id = other.id; other.linked_task_id = task.id; }
+      }
+      log('created', 'task', t.department_id, t.title, task.id); save();
+      return task.id;
+    },
+    async updateTask(id, patch) {
+      const t = db.tasks.find((x) => x.id === id); if (!t || !canAccess(t.department_id)) return deny();
+      const reassigned = 'assigned_to' in patch && patch.assigned_to !== t.assigned_to;
+      const { metric_id, metric_value, metric_ask, metric_reported, ...rest } = patch;
+      Object.assign(t, rest, { updated_at: now() });
+      if (isAdmin() && ('metric_id' in patch || 'metric_value' in patch || 'metric_ask' in patch)) {
+        t.metric_id = metric_id ?? null;
+        t.metric_ask = !!t.metric_id && !!metric_ask;
+        t.metric_value = t.metric_id ? (metric_value ?? null) : null;
+        if (t.metric_id && t.metric_value == null && !t.metric_ask) t.metric_id = null;
+      }
+      if (isAdmin() && metric_reported != null && t.status === 'done' && t.metric_ask) t.metric_reported = metric_reported;
+      log(reassigned ? 'reassigned' : 'edited', 'task', t.department_id, t.title, t.id); syncKpi(t); save();
+    },
+    async setTaskStatus(id, status, reported) {
+      const t = db.tasks.find((x) => x.id === id); if (!t || !canAccess(t.department_id)) return deny();
+      if (t.status === status) return;
+      if (status === 'done' && t.metric_ask) {
+        const n = reported ?? t.metric_value;
+        if (n == null || n < 0) throw new Error(`Enter how many before marking “${t.title}” done.`);
+        t.metric_reported = n;
+      } else if (status !== 'done') t.metric_reported = null;
+      const prev = t.status;
+      if (status === 'todo') Object.assign(t, { started_at: null, completed_at: null, completed_by: null });
+      else if (status === 'in_progress') Object.assign(t, { started_at: prev === 'done' && t.started_at ? t.started_at : now(), completed_at: null, completed_by: null });
+      else Object.assign(t, { completed_at: now(), completed_by: userId });
+      t.status = status; t.updated_at = now();
+      t.duration_seconds = t.started_at && t.completed_at ? Math.round((+new Date(t.completed_at) - +new Date(t.started_at)) / 1000) : null;
+      syncKpi(t);
+      log(status === 'done' ? 'completed' : status === 'in_progress' ? (prev === 'done' ? 'reopened' : 'started') : 'reset', 'task', t.department_id, t.title, t.id); save();
+    },
+    async deleteTask(id) {
+      if (!isAdmin()) deny();
+      const t = db.tasks.find((x) => x.id === id); db.tasks = db.tasks.filter((x) => x.id !== id);
+      db.actuals = db.actuals.filter((a) => a.task_id !== id);
+      if (t) log('deleted', 'task', t.department_id, t.title, t.id); save();
+    },
+    async saveActual(metricId, date, value) {
+      if (!isAdmin()) deny();
+      const dept = metricDept(metricId);
+      const ex = db.actuals.find((a) => a.metric_id === metricId && a.date === date && !a.task_id);
+      if (ex) Object.assign(ex, { value, entered_by: userId }); else db.actuals.push({ id: uid(), metric_id: metricId, date, value, entered_by: userId, task_id: null, created_at: now() });
+      log('entered', 'actual', dept, `${db.metrics.find((m) => m.id === metricId)?.name}: ${value}`); save();
+    },
+    async deleteActual(id) { if (!isAdmin()) deny(); db.actuals = db.actuals.filter((a) => a.id !== id); save(); },
+    async saveReport(r) {
+      if (!canAccess(r.department_id)) deny();
+      const ex = db.reports.find((x) => x.department_id === r.department_id && x.author_id === userId && x.type === r.type && x.report_date === r.report_date);
+      if (ex) Object.assign(ex, r, { updated_at: now() }); else db.reports.unshift({ id: uid(), ...r, author_id: userId!, created_at: now(), updated_at: now() });
+      log(ex ? 'updated' : 'submitted', `${r.type} report`, r.department_id, r.report_date); save();
+    },
+    async saveMetric({ id, ...m }) {
+      if (!isAdmin()) deny();
+      if (id) Object.assign(db.metrics.find((x) => x.id === id)!, m); else db.metrics.push({ id: uid(), ...m });
+      log(id ? 'update' : 'insert', 'metrics', m.department_id, m.name); save();
+    },
+    async saveTarget(metric_id, period_start, period_end, target_value) {
+      if (!isAdmin()) deny();
+      db.targets.push({ id: uid(), metric_id, period_start, period_end, target_value, set_by: userId, created_at: now() });
+      log('insert', 'targets', metricDept(metric_id), `${db.metrics.find((m) => m.id === metric_id)?.name} → ${target_value}`); save();
+    },
+    async deleteTarget(id) { if (!isAdmin()) deny(); db.targets = db.targets.filter((t) => t.id !== id); save(); },
+    async saveTemplate({ id, ...t }) {
+      if (!isAdmin()) deny();
+      if (id) Object.assign(db.templates.find((x) => x.id === id)!, t); else db.templates.push({ id: uid(), ...t });
+      log(id ? 'update' : 'insert', 'task_templates', t.department_id, t.title); save();
+    },
+    async deleteTemplate(id) {
+      if (!isAdmin()) deny();
+      db.templates = db.templates.filter((t) => t.id !== id);
+      db.tasks.forEach((t) => { if (t.template_id === id) t.template_id = null; }); save();
+    },
+    async saveDepartment({ id, ...d }) {
+      if (!isAdmin()) deny();
+      if (db.departments.some((x) => x.slug === d.slug && x.id !== id)) throw new Error('That short name is already used.');
+      if (id) Object.assign(db.departments.find((x) => x.id === id)!, d); else db.departments.push({ id: uid(), ...d });
+      save();
+    },
+    async inviteUser(email, full_name, departmentIds, roleNameId) {
+      if (!isAdmin()) deny();
+      email = email.trim().toLowerCase();
+      const rn = db.roleNames.find((x) => x.id === roleNameId) ?? db.roleNames.find((x) => x.id === defaultRole('head'))!;
+      let p = db.profiles.find((x) => x.email === email);
+      if (!p) { p = { id: uid(), email, full_name: full_name || email.split('@')[0], role: rn.access, active: true, created_at: now(), role_name_id: rn.id }; db.profiles.push(p); }
+      else Object.assign(p, { full_name: full_name || p.full_name, active: true, ...(roleNameId ? { role: rn.access, role_name_id: rn.id } : {}) });
+      db.heads = db.heads.filter((h) => h.user_id !== p!.id).concat(departmentIds.map((department_id) => ({ department_id, user_id: p!.id })));
+      log('invited', 'user', null, p.full_name); save();
+    },
+    async setUserActive(id, active) {
+      if (!isAdmin()) deny(); if (id === userId && !active) throw new Error('You cannot deactivate yourself.');
+      const p = db.profiles.find((x) => x.id === id)!; p.active = active;
+      try { checkAdmins(); } catch (e) { p.active = !active; throw e; }
+      log(active ? 'reactivated' : 'deactivated', 'user', null, p.full_name); save();
+    },
+    async setUserDepartments(id, departmentIds) {
+      if (!isAdmin()) deny();
+      db.heads = db.heads.filter((h) => h.user_id !== id).concat(departmentIds.map((department_id) => ({ department_id, user_id: id }))); save();
+    },
+    async saveInbox(rows: InboxInput[]) {
+      if (!isAdmin()) deny();
+      for (const r of rows) {
+        const label = r.label.trim();
+        const p = resolveLabel(label, db.profiles);
+        const dept = r.department_id ?? (p ? db.heads.find((h) => h.user_id === p.id)?.department_id ?? null : null);
+        const ex = db.inbox.find((x) => x.date === r.date && x.mailbox === r.mailbox && x.label.toLowerCase() === label.toLowerCase());
+        const row = { date: r.date, mailbox: r.mailbox, label, item_count: r.item_count, note: r.note ?? null, owner_id: p?.id ?? null, department_id: dept, entered_by: userId };
+        if (ex) Object.assign(ex, row); else db.inbox.unshift({ id: uid(), created_at: now(), ...row });
+      }
+      log('entered', 'inbox counts', null, `${rows.length} row${rows.length === 1 ? '' : 's'}`); save();
+    },
+    async deleteInbox(id) { if (!isAdmin()) deny(); db.inbox = db.inbox.filter((x) => x.id !== id); save(); },
+    async calendarConnect() {
+      const m = me(); if (!m) return deny();
+      const ex = db.calendarConnections.find((c) => c.user_id === m.id);
+      const conn: CalendarConnection = { user_id: m.id, google_email: m.email.replace('@demo.local', '@gmail.com'), calendar_id: ex?.calendar_id ?? 'primary',
+        calendar_name: ex?.calendar_name ?? m.email.replace('@demo.local', '@gmail.com'), calendar_confirmed: ex?.calendar_confirmed ?? false,
+        status: 'connected', connected_at: now(), last_synced_at: null, last_error: null };
+      db.calendarConnections = db.calendarConnections.filter((c) => c.user_id !== m.id).concat(conn);
+      log(ex ? 'reconnected' : 'connected', 'calendar', null, m.full_name);
+      demoSync(m.id); save();
+      return null; // demo: no Google sign-in page
+    },
+    async calendarList() { const m = me()!; return DEMO_CALENDARS(m.email.replace('@demo.local', '@gmail.com')); },
+    async calendarChoose(calendarId) {
+      const m = me()!; const c = db.calendarConnections.find((x) => x.user_id === m.id); if (!c) return deny();
+      const choice = DEMO_CALENDARS(c.google_email ?? '').find((x) => x.id === calendarId); if (!choice) throw new Error('That calendar isn’t available.');
+      Object.assign(c, { calendar_id: choice.id, calendar_name: choice.name, calendar_confirmed: true });
+      demoSync(m.id); save();
+    },
+    async calendarSync(target) {
+      if (target === 'all') { if (!isAdmin()) deny(); db.calendarConnections.forEach((c) => demoSync(c.user_id)); }
+      else { if (target && target !== userId && !isAdmin()) deny(); demoSync(target ?? userId!); }
+      save();
+    },
+    async calendarDisconnect(target) {
+      const t = target ?? userId; if (t !== userId && !isAdmin()) deny();
+      db.calendarConnections = db.calendarConnections.filter((c) => c.user_id !== t);
+      db.calendarEvents = db.calendarEvents.filter((e) => e.user_id !== t);
+      log('disconnected', 'calendar', null, db.profiles.find((p) => p.id === t)?.full_name ?? ''); save();
+    },
+    async saveRoleName({ id, ...r }) {
+      if (!isAdmin()) deny();
+      const name = r.name.trim();
+      if (!name) throw new Error('Give the role a name.');
+      if (db.roleNames.some((x) => x.id !== id && x.name.trim().toLowerCase() === name.toLowerCase())) throw new Error('There is already a role with that name.');
+      const snapshot = structuredClone({ roleNames: db.roleNames, profiles: db.profiles });
+      if (id) {
+        Object.assign(db.roleNames.find((x) => x.id === id)!, { ...r, name });
+        db.profiles.forEach((p) => { if (p.role_name_id === id) p.role = r.access; });
+      } else db.roleNames.push({ id: uid(), ...r, name });
+      try { checkAdmins(); } catch (e) { Object.assign(db, snapshot); throw e; }
+      log(id ? 'update' : 'insert', 'role_names', null, name); save();
+    },
+    async deleteRoleName(id) {
+      if (!isAdmin()) deny();
+      if (db.profiles.some((p) => p.role_name_id === id)) throw new Error('Someone still has this role. Give them another role first.');
+      const before = db.roleNames;
+      db.roleNames = db.roleNames.filter((x) => x.id !== id);
+      try { checkAdmins(); } catch (e) { db.roleNames = before; throw e; }
+      save();
+    },
+    async updateProfile(id, patch) {
+      if (!isAdmin()) deny();
+      const p = db.profiles.find((x) => x.id === id)!;
+      const before = { ...p };
+      Object.assign(p, patch);
+      if (patch.role_name_id) p.role = db.roleNames.find((x) => x.id === patch.role_name_id)?.access ?? p.role; // access follows the role
+      else if (patch.role) p.role_name_id = defaultRole(patch.role);
+      try { checkAdmins(); } catch (e) { Object.assign(p, before); throw e; }
+      save();
+    },
+  };
+}
+
+/** Gmail label → person: Staff-MG (initials) or Assigned/Carol (first name). */
+export function resolveLabel(label: string, profiles: Profile[]): Profile | undefined {
+  const l = label.trim();
+  const initials = (n: string, all: boolean) => { const w = n.trim().split(/\s+/); return (all ? w : [w[0], w[w.length - 1]]).map((x) => x[0] ?? '').join('').toUpperCase(); };
+  const first = (p: Profile) => (p.full_name || p.email).split(' ')[0].toLowerCase();
+  let m: RegExpExecArray | null;
+  if ((m = /^staff-(.+)$/i.exec(l))) return profiles.find((p) => [initials(p.full_name, false), initials(p.full_name, true)].includes(m![1].toUpperCase()));
+  if ((m = /^assigned\/(.+)$/i.exec(l))) return profiles.find((p) => first(p) === m![1].toLowerCase());
+  return undefined;
+}
+
+export function resetDemo() { localStorage.removeItem(KEY); localStorage.removeItem(USER_KEY); }

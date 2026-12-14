@@ -60,6 +60,16 @@ export default function App() {
     }
     const cal = q.get('calendar');
     if (!cal) return;
+    if (cal === 'finish') {
+      // Take the one-time code out of the address bar first, then save the connection.
+      const code = q.get('code') ?? '', st = q.get('state') ?? '';
+      window.history.replaceState(null, '', window.location.pathname + window.location.hash);
+      backend.calendarFinish(code, st).then(
+        () => { setToast({ text: 'Google Calendar connected', kind: 'ok' }); reload(); },
+        (e) => setToast({ text: (e as Error).message || 'Connecting Google Calendar failed. Please try again.', kind: 'error' }),
+      );
+      return;
+    }
     const reasons: Record<string, string> = {
       denied: 'Google Calendar wasn’t connected (permission was not given).',
       expired: 'That connection link expired. Please try again.',

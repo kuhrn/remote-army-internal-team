@@ -635,6 +635,7 @@ export function createDemoBackend(): Backend {
       demoSync(m.id); save();
       return null; // demo: no Google sign-in page
     },
+    async calendarFinish() { /* demo: calendarConnect connects instantly */ },
     async calendarList() { const m = me()!; return DEMO_CALENDARS(m.email.replace('@demo.local', '@gmail.com')); },
     async calendarChoose(calendarId) {
       const m = me()!; const c = db.calendarConnections.find((x) => x.user_id === m.id); if (!c) return deny();

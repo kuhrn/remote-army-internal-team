@@ -170,6 +170,8 @@ export interface Backend {
   saveRoleName(r: RoleNameInput): Promise<void>;
   /** Google Calendar: returns the Google sign-in URL (demo mode connects instantly and returns null). */
   calendarConnect(returnTo: string): Promise<string | null>;
+  /** Back from Google: saves the connection, only if the signed-in person started it. */
+  calendarFinish(code: string, state: string): Promise<void>;
   calendarList(): Promise<CalendarChoice[]>;
   calendarChoose(calendarId: string): Promise<void>;
   /** Sync now: yourself, someone else (admin), or 'all' (admin). */

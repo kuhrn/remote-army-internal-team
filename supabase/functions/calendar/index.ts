@@ -2,6 +2,11 @@
 // Deploy with --no-verify-jwt (Google's redirect back has no Supabase login); every other
 // request checks the caller's Supabase session itself.
 //
+// Connecting: connect_url → Google → back here (GET) → back to the dashboard with the code →
+// the dashboard calls 'finish' with the signed-in person's session. Google access is only saved
+// when that person is the one who started the link, so a link sent to someone else can't
+// attach their Google Calendar to the sender's account.
+//
 // Secrets (supabase secrets set …): GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET,
 // CALENDAR_STATE_SECRET (any long random string), CRON_SECRET (another one), APP_URL.
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2';
@@ -123,13 +128,14 @@ async function syncOne(db: SupabaseClient, userId: string) {
   try {
     const google = googleClient(await accessTokenFor(db, userId));
     const [profiles, heads] = await Promise.all([
-      must(db.from('profiles').select('id,full_name').eq('active', true)),
+      must(db.from('profiles').select('id,full_name,role').eq('active', true)),
       must(db.from('department_heads').select('user_id,department_id')),
-    ]) as [{ id: string; full_name: string }[], { user_id: string; department_id: string }[]];
+    ]) as [{ id: string; full_name: string; role: string }[], { user_id: string; department_id: string }[]];
     const people = profiles.map((p) => ({ ...p, departments: heads.filter((h) => h.user_id === p.id).map((h) => h.department_id) }));
     const result = await syncUser({
       userId, calendarId: conn.calendar_id, calendarName: conn.calendar_name ?? conn.google_email ?? 'Google Calendar',
       today: manilaDay(new Date().toISOString()), people, myDepartments: people.find((p) => p.id === userId)?.departments ?? [],
+      isAdmin: profiles.find((p) => p.id === userId)?.role === 'admin',
       appUrl: APP_URL, google, store: dbStore(db),
     });
     await db.from('calendar_connections').update({ last_synced_at: new Date().toISOString(), last_error: null }).eq('user_id', userId);
@@ -150,29 +156,16 @@ Deno.serve(async (req) => {
   const db = admin();
   const url = new URL(req.url);
 
-  // Google sends the person back here after they allow access.
+  // Google sends the person back here after they allow access. Nothing is saved yet: this
+  // request has no dashboard login, so the code goes back to the dashboard, which calls 'finish'.
   if (req.method === 'GET') {
     const state = await readState(url.searchParams.get('state') ?? '');
     const back = (q: string) => Response.redirect(`${safeReturn(state?.r ?? APP_URL)}?${q}`, 302);
     if (!state) return back('calendar=error&reason=expired');
     if (url.searchParams.get('error')) return back('calendar=error&reason=denied');
-    try {
-      const tokens = await tokenRequest({ grant_type: 'authorization_code', code: url.searchParams.get('code') ?? '', redirect_uri: REDIRECT_URI });
-      if (!tokens.refresh_token) return back('calendar=error&reason=no_refresh');
-      const claims = tokens.id_token ? JSON.parse(new TextDecoder().decode(fromB64url(tokens.id_token.split('.')[1]))) : {};
-      await must(db.from('calendar_secrets').upsert({ user_id: state.u, refresh_token: tokens.refresh_token, updated_at: new Date().toISOString() }));
-      const existing = await must(db.from('calendar_connections').select('user_id,google_email').eq('user_id', state.u).maybeSingle()) as { google_email: string } | null;
-      const sameAccount = existing && existing.google_email === claims.email;
-      await must(db.from('calendar_connections').upsert({
-        user_id: state.u, google_email: claims.email ?? null, status: 'connected', last_error: null, connected_at: new Date().toISOString(),
-        ...(sameAccount ? {} : { calendar_id: 'primary', calendar_name: claims.email ?? 'Primary calendar', calendar_confirmed: false }),
-      }));
-      await syncOne(db, state.u);
-      return back('calendar=connected');
-    } catch (e) {
-      console.error(e);
-      return back('calendar=error&reason=exchange');
-    }
+    const code = url.searchParams.get('code');
+    if (!code) return back('calendar=error&reason=exchange');
+    return back(new URLSearchParams({ calendar: 'finish', code, state: url.searchParams.get('state')! }).toString());
   }
 
   let body: Record<string, unknown> = {};
@@ -207,6 +200,24 @@ Deno.serve(async (req) => {
           state: await makeState(me, String(body.return_to ?? APP_URL)),
         });
         return json({ url: `https://accounts.google.com/o/oauth2/v2/auth?${q}` });
+      }
+      case 'finish': {
+        // The person signed in to the dashboard must be the one who started this link.
+        const state = await readState(String(body.state ?? ''));
+        if (!state) return json({ error: 'That connection link expired. Please try again.', reason: 'expired' }, 400);
+        if (state.u !== me) return json({ error: 'That Google connection was started by someone else, so it wasn’t saved. Use the Calendar button in your own dashboard to connect.', reason: 'other_user' }, 403);
+        const tokens = await tokenRequest({ grant_type: 'authorization_code', code: String(body.code ?? ''), redirect_uri: REDIRECT_URI });
+        if (!tokens.refresh_token) return json({ error: 'Google didn’t give lasting access. Please try again and allow access.', reason: 'no_refresh' }, 400);
+        const claims = tokens.id_token ? JSON.parse(new TextDecoder().decode(fromB64url(tokens.id_token.split('.')[1]))) : {};
+        await must(db.from('calendar_secrets').upsert({ user_id: me, refresh_token: tokens.refresh_token, updated_at: new Date().toISOString() }));
+        const existing = await must(db.from('calendar_connections').select('user_id,google_email').eq('user_id', me).maybeSingle()) as { google_email: string } | null;
+        const sameAccount = existing && existing.google_email === claims.email;
+        await must(db.from('calendar_connections').upsert({
+          user_id: me, google_email: claims.email ?? null, status: 'connected', last_error: null, connected_at: new Date().toISOString(),
+          ...(sameAccount ? {} : { calendar_id: 'primary', calendar_name: claims.email ?? 'Primary calendar', calendar_confirmed: false }),
+        }));
+        await syncOne(db, me);
+        return json({ ok: true });
       }
       case 'calendars': {
         const google = googleClient(await accessTokenFor(db, me));

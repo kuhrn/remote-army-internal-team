@@ -15,6 +15,8 @@ export interface GEvent {
   location?: string;
   htmlLink?: string;
   visibility?: string;
+  /** self = true when the event belongs to this calendar, not an invite from someone else's. */
+  organizer?: { email?: string; self?: boolean };
   extendedProperties?: { private?: Record<string, string> };
 }
 export interface EventRow {
@@ -117,6 +119,7 @@ export interface SyncInput {
   today: string;                 // Manila YYYY-MM-DD
   people: Person[];              // active staff, for owner tags
   myDepartments: string[];
+  isAdmin: boolean;              // admins may tag anyone; heads only people in their own departments
   appUrl: string;
   google: GoogleApi;
   store: SyncStore;
@@ -134,6 +137,9 @@ export async function syncUser(x: SyncInput): Promise<SyncResult> {
   const oursSeen = new Set(events.filter(isOurEvent).map((e) => e.id)); // our task items still in the calendar
   r.eventsRead = rows.length;
 
+  // Only events that belong to this calendar become tasks. An invite from someone else's calendar
+  // (anyone can send one, and Google adds it automatically) must not create work in the dashboard.
+  const ownEvents = new Set(events.filter((e) => e.organizer?.self === true).map((e) => e.id));
   const tagged = rows.filter((e) => !e.is_private && ownerTag(e.title));
   const existing = new Map((await x.store.tasksByCalendarEventIds(tagged.map((e) => e.google_event_id))).map((t) => [t.calendar_event_id!, t]));
   for (const e of tagged) {
@@ -147,8 +153,12 @@ export async function syncUser(x: SyncInput): Promise<SyncResult> {
       continue;
     }
     if (e.start_date < x.today) continue; // don't create tasks for events already past
+    if (!ownEvents.has(e.google_event_id)) continue;
     const owner = x.people.find((p) => firstName(p.full_name) === ownerTag(e.title)!.toLowerCase());
-    const dept = owner?.departments[0] ?? x.myDepartments[0];
+    // A head may only create tasks in departments they head, the same rule as in the dashboard.
+    const dept = x.isAdmin
+      ? owner?.departments[0] ?? x.myDepartments[0]
+      : owner ? owner.departments.find((d) => x.myDepartments.includes(d)) : x.myDepartments[0];
     if (!dept) continue;
     const created = await x.store.createTaskFromEvent({
       department_id: dept, title: e.title, due_date: e.start_date,

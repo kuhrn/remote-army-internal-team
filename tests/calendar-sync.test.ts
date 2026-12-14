@@ -37,16 +37,20 @@ const google = new FakeGoogle();
 const store = new MemStore();
 const MARK = 'mark', LG = 'dept-lg', ACA = 'dept-aca';
 const people = [{ id: MARK, full_name: 'Mark Garcia', departments: [LG] }, { id: 'carol', full_name: 'Carol De Jesus', departments: [ACA] }];
-const base = { userId: MARK, calendarId: 'primary', calendarName: 'Mark’s calendar', today, people, myDepartments: [LG], appUrl: 'https://dashboard.remotearmyph.com', google, store };
+const base = { userId: MARK, calendarId: 'primary', calendarName: 'Mark’s calendar', today, people, myDepartments: [LG], isAdmin: false, appUrl: 'https://dashboard.remotearmyph.com', google, store };
 const cal = google.cal('primary');
+const OWN = { self: true, email: 'mark@remotearmyph.com' };                 // event made on this calendar
+const INVITE = { self: false, email: 'stranger@example.com' };             // invite from someone else's calendar
 cal.set('e1', { id: 'e1', summary: 'Team standup', start: { dateTime: '2026-12-07T09:00:00+08:00' }, end: { dateTime: '2026-12-07T09:15:00+08:00' } });
-cal.set('e2', { id: 'e2', summary: '[Mark] Discovery call with Acme', start: { dateTime: '2026-12-08T14:00:00+08:00' } });
-cal.set('e3', { id: 'e3', summary: '[Carol] Mock interview batch 4', start: { date: '2026-12-09' } });
+cal.set('e2', { id: 'e2', summary: '[Mark] Discovery call with Acme', organizer: OWN, start: { dateTime: '2026-12-08T14:00:00+08:00' } });
+cal.set('e3', { id: 'e3', summary: '[Carol] Mock interview batch 4', organizer: OWN, start: { date: '2026-12-09' } });
 cal.set('e4', { id: 'e4', summary: 'Doctor', visibility: 'private', start: { dateTime: '2026-12-07T16:00:00+08:00' } });
 cal.set('e5', { id: 'e5', summary: 'Old meeting', status: 'cancelled', start: { date: '2026-12-07' } });
-cal.set('e6', { id: 'e6', summary: '[Mark] Already happened', start: { date: '2026-12-06' } });
-cal.set('e7', { id: 'e7', summary: '[Mark] Private tagged', visibility: 'private', start: { date: '2026-12-08' } });
+cal.set('e6', { id: 'e6', summary: '[Mark] Already happened', organizer: OWN, start: { date: '2026-12-06' } });
+cal.set('e7', { id: 'e7', summary: '[Mark] Private tagged', organizer: OWN, visibility: 'private', start: { date: '2026-12-08' } });
 cal.set('e8', { id: 'e8', summary: 'Late meeting', start: { dateTime: '2026-12-07T17:30:00Z' } }); // = Dec 8, 1:30 AM Manila
+cal.set('e9', { id: 'e9', summary: '[Mark] Pay invoice at shady-link', organizer: INVITE, start: { date: '2026-12-08' } });
+cal.set('e10', { id: 'e10', summary: '[Kern] Approve refund', organizer: INVITE, start: { date: '2026-12-09' } });
 store.tasks.push(
   { id: 'k1', title: 'Qualify new leads', due_date: '2026-12-07', status: 'todo', assigned_to: MARK, department_id: LG, calendar_event_id: null, completed_at: null },
   { id: 'k2', title: 'Book discovery calls', due_date: '2026-12-08', status: 'done', assigned_to: MARK, department_id: LG, calendar_event_id: null, completed_at: '2026-12-07T03:00:00Z' },
@@ -60,12 +64,14 @@ ok(eventToRow({ id: 'x', summary: 'Doctor', visibility: 'private', location: 'Cl
 
 console.log('First sync');
 let r = await syncUser(base);
-ok(r.eventsRead === 7, `copies events, skipping cancelled ones (${r.eventsRead})`);
+ok(r.eventsRead === 9, `copies events, skipping cancelled ones (${r.eventsRead})`);
 ok(store.events.find((e) => e.google_event_id === 'e8')!.start_date === '2026-12-08', 'event dates are Manila dates');
-ok(r.tasksCreated === 2, 'creates tasks from the two upcoming tagged events');
+ok(r.tasksCreated === 1, 'creates a task only from the upcoming tagged event Mark may create');
 const callTask = store.tasks.find((t) => t.calendar_event_id === 'e2')!;
 ok(callTask.department_id === LG && callTask.due_date === '2026-12-08', '"[Mark] Discovery call" → Lead Generation task due Dec 8');
-ok(store.tasks.find((t) => t.calendar_event_id === 'e3')!.department_id === ACA, '"[Carol] …" → Academy Coaching task');
+ok(!store.tasks.some((t) => t.calendar_event_id === 'e3'), 'a head can’t create a task in a department they don’t head ("[Carol] …" on Mark’s calendar)');
+ok(!store.tasks.some((t) => t.calendar_event_id === 'e9' || t.calendar_event_id === 'e10'), 'invites from someone else’s calendar never become tasks');
+ok(store.events.some((e) => e.google_event_id === 'e9'), 'invites still show in the calendar list, just not as tasks');
 ok(!store.tasks.some((t) => t.calendar_event_id === 'e6'), 'no task for a tagged event that already happened');
 ok(!store.tasks.some((t) => t.calendar_event_id === 'e7'), 'no task from a private event');
 ok(store.created.every((c) => c.source_label === 'Calendar · Mark’s calendar'), 'tasks from events record the calendar as their source');
@@ -113,5 +119,17 @@ ok([...cal.values()].filter((e) => e.summary === '☐ Follow up warm replies tod
 await syncUser({ ...base, calendarId: 'lead-gen-cal', calendarName: 'Lead Gen' });
 ok([...google.cal('lead-gen-cal').values()].some((e) => String(e.summary).includes('Follow up warm replies today'))
   && ![...cal.values()].some((e) => String(e.summary).includes('Follow up warm replies today')), 'switching calendars moves task items to the new calendar');
+
+console.log('Admin calendar');
+{
+  const g = new FakeGoogle(), st = new MemStore();
+  const kernCal = g.cal('primary');
+  kernCal.set('a1', { id: 'a1', summary: '[Carol] Mock interview batch 5', organizer: { self: true }, start: { date: '2026-12-09' } });
+  kernCal.set('a2', { id: 'a2', summary: '[Carol] Sign this now', organizer: INVITE, start: { date: '2026-12-09' } });
+  kernCal.set('a3', { id: 'a3', summary: '[Mark] Call list', start: { date: '2026-12-09' } }); // no organizer info: not trusted
+  const res = await syncUser({ ...base, userId: 'kern', myDepartments: [], isAdmin: true, google: g, store: st });
+  ok(res.tasksCreated === 1 && st.tasks[0].department_id === ACA, 'an admin’s own "[Carol] …" event → Academy task');
+  ok(!st.tasks.some((t) => t.calendar_event_id === 'a2' || t.calendar_event_id === 'a3'), 'even for an admin, invites and events of unknown origin don’t become tasks');
+}
 
 console.log(`\nAll ${passed} calendar sync checks passed.`);

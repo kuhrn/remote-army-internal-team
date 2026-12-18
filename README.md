@@ -32,6 +32,9 @@ Open http://localhost:5173. With no Supabase keys set, the app runs in **demo mo
    5. `0005_addon_seed.sql`: suggested staff KPIs and starter recurring tasks (added paused, only where nothing matching exists).
    6. `0006_role_names.sql`: role names you create in the dashboard (starts with "Admin" and "Department head").
    7. `0007_calendar_sync.sql`: mandatory Google Calendar sync for department heads.
+   8. `0008_social_analytics.sql`: Social Analytics on the Marketing tab.
+   9. `0009_lesson_plan.sql`: the VA Academy Lesson Plan (Academy → Lesson Plan); one new table, nothing existing changes.
+   10. `0010_lesson_content.sql`: lets every lesson in the Lesson Plan be edited on the page (adds one column).
 3. Go to **Project Settings → API**. Copy the **Project URL** and the **anon public** key. Never copy the `service_role` key into this repo or the hosting settings.
 
 ### 2. Sign-in settings
@@ -113,6 +116,84 @@ The section works straight away in **manual mode**: Kern or the Marketing head t
    ```
    Kern also has a **Refresh now** button (at most once every 15 minutes).
 6. **Leads from social**: use UTM links in bios and posts so website inquiries can be traced, e.g. `https://remotearmyph.com/?utm_source=linkedin&utm_medium=social&utm_campaign=kern_personal`. Kern's personal LinkedIn can't be read by any API, so leads from it are logged by hand as *LinkedIn (Kern's personal)*.
+
+### 3d. Academy members (live from Notion)
+
+The Academy tab lists members from the Notion database **VA Academy Members**. Notion stays the source of truth: the dashboard reads it each time the tab opens (or on **Refresh**), and **Add member** writes a new row into Notion. Only Kern and the Academy head can see the list. Demo mode shows made-up members.
+
+1. At [notion.so/profile/integrations](https://www.notion.so/profile/integrations) create an **internal integration** for the Remote Army workspace with *Read content* and *Insert content*. Copy its secret.
+2. Open **VA Academy Members** in Notion → **⋯ → Connections → add the integration**.
+3. Get the data source ID: in the database, **⋯ → Manage data sources → Copy data source ID**.
+4. Set the secrets and deploy:
+   ```bash
+   npx supabase secrets set --project-ref <ref> NOTION_TOKEN=… NOTION_ACADEMY_SOURCE=…
+   npx supabase functions deploy academy --project-ref <ref>
+   ```
+   If someone renames a column in Notion (Name, Last Coaching, Phone, Email, Next Topic, Notes), update `COL` in `supabase/functions/academy/notion.ts`.
+
+### 3e. Academy enrollees (live from Google Sheets)
+
+**Academy → Enrollees** shows columns B–M of the sheet *VA Academy – Remote Army Application Form (Responses)*, in the sheet's order (Approved green, Declined red, Duplicate grey). Only Kern and the Academy head can see it.
+
+- **Status** can be set from the dashboard (Approved, Declined or Duplicate). Only the Status cell (column B) of that row is written; if the row no longer holds the same person (someone sorted or deleted rows), nothing is written and the page asks you to Refresh.
+- **Approving** someone also adds them to the Academy members in Notion: name as "First M. Last", email, phone, last coaching (when it's a date) and a note with their start date. Someone already in Members (same email or name) isn't added twice. This needs the Notion setup from 3d.
+- **+ Add enrollee** adds a new entry as a new row at the bottom of the sheet (columns B–M, saved as plain text), with the time in the form's Timestamp column A. Name and a valid email are required; an email already in the sheet is refused so no one is entered twice. Adding someone as Approved also adds them to Members.
+- Everything else is edited in the sheet; press **Refresh** to see changes.
+
+1. In [Google Cloud Console](https://console.cloud.google.com/) (same project as sign-in): **APIs & Services → Library → enable Google Sheets API**.
+2. **IAM & Admin → Service accounts → Create**, no roles needed. Open it → **Keys → Add key → JSON** and download the file. Keep it private.
+3. Share the sheet with the service account's email (…@….iam.gserviceaccount.com) as **Editor** (needed to set the Status and add entries).
+4. Set the secrets (the sheet ID is the part of the link between `/d/` and `/edit`) and redeploy:
+   ```bash
+   npx supabase secrets set --project-ref <ref> GOOGLE_SERVICE_ACCOUNT_JSON="$(cat path/to/key.json)" ENROLLEES_SHEET_ID=…
+   npx supabase functions deploy academy --project-ref <ref>
+   ```
+   If the tab or columns move, set `ENROLLEES_RANGE` (default `'Form Responses 1'!B1:M`).
+
+### 3f. Academy Lesson Plan
+
+**Academy → Lesson Plan** is Carol's curriculum blueprint and lesson-production tracker, from the VA Academy Lesson Plan handoff. It needs only migrations `0009_lesson_plan.sql` and `0010_lesson_content.sql`; there are no secrets or outside services.
+
+- The 123 lessons in 10 sections (AI Bots first) ship with the app in `src/lib/lessonPlanData.ts` as the original content.
+- Every lesson can be edited on the page: open it and press **Edit lesson** (title, objective, stage, format, audience, length, outline, talking points, demo ideas, activity, quick check, format notes, checklists, resources, related lessons). The edited copy is saved in `academy_lessons.content`; **Restore original** goes back to the lesson in `lessonPlanData.ts`. Edits with money figures, income or job promises, or referral payouts are refused.
+- What Carol changes on the page (status, owner, notes, asset link, edited content, and lessons she adds with **+ Add lesson**) is saved in the `academy_lessons` table. Only Kern and the Academy head can see or change it; only Kern can delete rows. Changes show in the Academy activity feed.
+- Hover a lesson for a quick preview; click it (or press Enter) for the full brief. The link includes the lesson (for example `#/d/academy-coaching/lesson-plan?lesson=AB-01`), so it can be shared or bookmarked.
+- No rates, pay, income or budget figures appear on this page; a test checks the lesson content for money figures.
+
+### 3g. Human Resource: Birthdays (Notion), Client and Employee Directory (Google Sheets)
+
+**Human Resource** (admin only) has four subpages: **Process Documents**, **Birthdays**, **Client Directory** and **Employee Directory**. Birthdays, Client Directory and Employee Directory have content so far; Process Documents is an empty page for now.
+
+**Birthdays** lists the Notion database **Birthdays** (columns *Name*, *Date* and *Notes*: gifts or compensation given and what the celebrant wishes for), with a "Coming up" list for the next 30 days. Click a name, date or note to change it in Notion; **Add birthday** adds a new row. The age is shown only when the year in Notion is a real birth year (entries saved with a recent year are treated as month and day only). Demo mode shows made-up people.
+
+1. Open **Birthdays** in Notion → **⋯ → Connections → add the same integration** as in 3d.
+2. Copy its data source ID (**⋯ → Manage data sources → Copy data source ID**).
+3. Set the secret and deploy (`NOTION_TOKEN` from 3d is reused):
+   ```bash
+   npx supabase secrets set --project-ref <ref> NOTION_BIRTHDAYS_SOURCE=…
+   npx supabase functions deploy hr --project-ref <ref>
+   ```
+   If someone renames a column in Notion (Name, Date, Notes), update `COL` in `supabase/functions/hr/birthdays.ts`.
+
+**Client Directory** shows the client list Google Sheet (one row per VA placement: company, contact, Whatsapp, assigned VA, position, start/end date, contracts). The columns come from the sheet's own header row (first tab, columns A–Z, unless `CLIENTS_RANGE` says otherwise), so adding or renaming a column in the sheet needs no code change. **Rate and payment columns (Client Rate, VA Rate, Payment Option) are never shown**: the server function leaves out any column about rates, pay, payment, invoices or fees, so those values never reach the browser; they stay in the sheet, untouched. **Status** (Active green, Inactive red, a dropdown like the Enrollees status) is the first column. The client sheet has no Status column yet, so until one is set the status comes from End Date (blank or in the future = Active, past = Inactive). The first time someone picks a status, a *Status* column is added at the end of the sheet and that row's value is written there; rows left blank keep following End Date. Click any cell to change it: only that cell is written, and nothing is written if the row changed since the page loaded (press Refresh). **Add client** adds a new row at the bottom; the first column (the company name) is required. Everything is saved as plain text. Demo mode shows made-up clients.
+
+1. Share the client sheet with the same Google service account as in 3e (its …@….iam.gserviceaccount.com email) as **Editor**.
+2. Set the secrets and deploy (`GOOGLE_SERVICE_ACCOUNT_JSON` from 3e is reused):
+   ```bash
+   npx supabase secrets set --project-ref <ref> CLIENTS_SHEET_ID=…
+   npx supabase functions deploy hr --project-ref <ref>
+   ```
+   Optional: `CLIENTS_RANGE='Tab name'!A1:Z` if the clients aren't on the first tab.
+
+**Employee Directory** works the same way, from the employee Google Sheet: every shown cell is editable and **Add employee** adds a row (Last Name and Given Name are required), filtered by the *Active/Inactive* column. **Payroll and government-ID columns are never shown**: any column whose header mentions tax/TIN, SSS, PhilHealth, HDMF/Pag-IBIG, bank, account number, payroll, salary or pay rate is left out by the server function, so those values never reach the browser. They stay in the sheet, untouched; new employees' ID and bank numbers are entered in the sheet itself (the rule is `isSensitive` in `supabase/functions/hr/clientFields.ts`). **Add field** adds a new column to the sheet: its title goes in the first empty column after the last one, and the field then shows (empty) for every employee. Pay, rate and ID fields are refused (add those in the sheet), and so is a column that already holds data without a title. Demo mode shows made-up employees.
+
+1. Share the employee sheet with the same service account as **Editor**.
+2. Set the secret and deploy:
+   ```bash
+   npx supabase secrets set --project-ref <ref> EMPLOYEES_SHEET_ID=…
+   npx supabase functions deploy hr --project-ref <ref>
+   ```
+   Optional: `EMPLOYEES_RANGE='Tab name'!A1:Z` if the employees aren't on the first tab.
 
 ### 4. Make Kern the admin
 
@@ -231,10 +312,13 @@ Suggested support@ conventions (set up in Google, not in this app): secondary ca
 
 ```
 supabase/migrations/      database schema, access rules, cron, seed data
-supabase/functions/       admin-users (invite / deactivate), calendar (Google sync), social (Social Analytics sync)
+supabase/functions/       admin-users (invite / deactivate), calendar (Google sync), social (Social Analytics sync), academy (Notion members, enrollees sheet and status), hr (Notion birthdays, client sheet)
 src/lib/                  data layer (supabaseBackend.ts, demoBackend.ts), KPI maths, Manila time helpers
 src/components/           Overview, DepartmentView, Kpis, Tasks, Reports, Templates, Settings, Login
 src/styles.css            brand colours and liquid-glass styles
 tests/db.test.mjs         database access and trigger tests
 tests/*-sync.test.ts      calendar and social sync tests with fake APIs
+tests/academy.test.ts     Academy members (Notion) and enrollees (Google Sheet) tests
+tests/lesson-plan.test.ts VA Academy Lesson Plan data and logic tests
+tests/hr.test.ts          Human Resource birthdays (Notion) and client directory (Google Sheet) tests
 ```

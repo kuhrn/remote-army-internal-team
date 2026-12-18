@@ -1,11 +1,116 @@
 // Demo mode: runs entirely in the browser with sample data (saved in localStorage).
 // It mimics the database rules (who can see what, server-set timestamps) so the
 // dashboard can be tried before Supabase is set up. Nothing here is sent anywhere.
-import type { Activity, Backend, CalendarConnection, CalendarEvent, Department, InboxActivity, InboxInput, Metric, RoleName, MetricActual, Profile, Report, SocialAccount, SocialData, SocialDaily, SocialPlatform, SocialPost, SocialPostMetric, Store, Target, Task, TaskStatus, TaskTemplate } from './types';
+import type { Birthday, ClientSheet, EnrolleeSheet, EnrolleeStatusResult, AcademyMember, Activity, Backend, CalendarConnection, CalendarEvent, Department, InboxActivity, InboxInput, Metric, RoleName, MetricActual, Profile, Report, SocialAccount, SocialData, SocialDaily, SocialPlatform, SocialPost, SocialPostMetric, Store, Target, Task, TaskStatus, TaskTemplate } from './types';
 import { addDays, dayOfWeek, manilaDay, today, weekStart } from './time';
+import { alreadyMember, cleanEnrollee, duplicateRow, enrolleeToMember } from '../../supabase/functions/academy/sheets';
+import { validatePatch, type LessonRecord } from './lessonPlan';
+import { validate as validateBirthday, type BirthdayInput } from '../../supabase/functions/hr/birthdays';
+import { cleanCell, cleanClient, cleanFieldName, rowLabel } from '../../supabase/functions/hr/clientFields';
 
 const KEY = 'ra-dashboard-demo-v11';
 const USER_KEY = 'ra-dashboard-demo-user';
+const ACADEMY_KEY = 'ra-dashboard-demo-academy-v1';
+const ENROLLEES_KEY = 'ra-dashboard-demo-enrollees-v1';
+const LESSONS_KEY = 'ra-dashboard-demo-lesson-plan-v1';
+const BIRTHDAYS_KEY = 'ra-dashboard-demo-birthdays-v2';
+const CLIENTS_KEY = 'ra-dashboard-demo-clients-v2';
+const EMPLOYEES_KEY = 'ra-dashboard-demo-employees-v1';
+const DIRECTORY_KEYS = { clients: CLIENTS_KEY, employees: EMPLOYEES_KEY } as const;
+/** The "Next Topic" options from the Notion database. */
+export const ACADEMY_TOPICS = ['Introduction', 'Introduction Video', 'Portal Access', 'Check on Basics', 'Introduction on AI', 'Systems and Tools', 'Email Management',
+  'Calendar management', 'Data Entry', 'Social Media Management', 'Lead Generation', 'Process Documentation', 'Resume Creation', 'Portfolio', 'Portfolio Creation',
+  'Interview Questions', 'Client Role Play', 'Where to Find Clients', 'Onboarding'];
+
+/** Made-up enrollees for demo mode, with the sheet's real column headings (B–M). */
+function sampleEnrollees(): EnrolleeSheet {
+  const headers = ['Status', 'Start Date', 'Last Coaching Session', 'Email Address', 'Full Name (Last Name, First Name, M.I.)', 'Contact Number', 'Educational Attainment',
+    'Can you share your previous work experience, including any freelance, part-time, or volunteer roles?', 'Why do you want to become a Virtual Assistant?',
+    'What is one challenge you faced recently, and how did you overcome it?', 'How did you hear about Remote Army VA Academy?', 'I certify that the information provided is true and complete.'];
+  const people = [['Santos', 'Ana', 'M'], ['Reyes', 'Ben', 'C'], ['Cruz', 'Carla', 'D'], ['Bautista', 'Dino', 'R'], ['Garcia', 'Ella', 'S'], ['Mendoza', 'Franco', 'T'], ['Torres', 'Gia', 'L'],
+    ['Flores', 'Hans', 'P'], ['Navarro', 'Iris', 'A'], ['Ramos', 'Jomar', 'B'], ['Aquino', 'Kaye', 'E'], ['Castillo', 'Leo', 'F'], ['Villanueva', 'Mika', 'G'], ['Dela Cruz', 'Nico', 'H'],
+    ['Lim', 'Olive', 'J'], ['Tan', 'Paolo', 'K'], ['Gonzales', 'Rina', 'M'], ['Soriano', 'Sam', 'N']];
+  const status = ['APPROVED', 'APPROVED', 'DECLINED', 'APPROVED', 'DUPLICATE', 'APPROVED', 'APPROVED', 'DECLINED', 'APPROVED'];
+  const edu = ['College Graduate', 'Senior High School Graduate', 'College 2nd year undergraduate', 'Vocational course graduate'];
+  const exp = ['Two years as a customer service agent in a BPO, handling email and chat support.', 'Part-time online tutor and freelance data entry for a small online shop.',
+    'Volunteer social media helper for our church and barangay events.', 'Office admin for a construction supply store: invoices, scheduling and phone calls.'];
+  const why = ['I want to work from home so I can be with my family while growing my skills.', 'I enjoy organising things and want a long-term career helping business owners.',
+    'Being a VA lets me keep studying while earning for my tuition.', 'I want to learn new tools and work with clients from other countries.'];
+  const challenge = ['Our internet kept failing during work, so I set up a mobile backup and planned tasks offline.', 'I had to balance school and work, so I made a strict weekly schedule.',
+    'A difficult customer escalated a complaint; I stayed calm, listened and solved it with my team lead.'];
+  const heard = ['TikTok', 'Facebook', 'A friend', 'LinkedIn', 'Instagram'];
+  const rows = people.map(([l, f, mi], i) => {
+    const s = status[i % status.length];
+    const start = s === 'APPROVED' && i % 3 === 0 ? (i % 2 ? 'No Show' : `November ${3 + i}, 2026`) : '';
+    const last = start && start !== 'No Show' ? `December ${1 + (i % 15)}, 2026` : start === 'No Show' ? `November ${10 + i}, 2026` : '';
+    return [s, start, last, `${f.toLowerCase()}.${l.toLowerCase().replace(/\s+/g, '')}@example.com`, `${l}, ${f}, ${mi}.`, `0917${String(5550000 + i * 137).slice(-7)}`,
+      edu[i % edu.length], exp[i % exp.length], why[(i + 1) % why.length], challenge[i % challenge.length], heard[i % heard.length], 'Yes, I confirm.'];
+  });
+  return { headers, rows, row_numbers: rows.map((_, i) => i + 2), fetched_at: new Date().toISOString() };
+}
+
+/** Made-up birthdays for demo mode (the real ones stay in Notion). Some have only a month and day, saved with this year, like the real list. */
+function sampleBirthdays(): Birthday[] {
+  const y = new Date().getFullYear();
+  const people: [string, string][] = [['Ana Santos', '1994-01-14'], ['Ben Reyes', '1988-02-29'], ['Carla Cruz', `${y}-03-08`], ['Dino Bautista', '1991-04-22'], ['Ella Garcia', '1999-05-30'],
+    ['Franco Mendoza', '1985-06-11'], ['Gia Torres', `${y}-07-19`], ['Hans Flores', '1996-08-03'], ['Iris Navarro', '1990-09-27'], ['Jomar Ramos', '1993-10-15'],
+    ['Kaye Aquino', '1997-11-09'], ['Leo Castillo', '1989-12-21'], ['Mika Villanueva', `${y}-12-28`], ['Nico Dela Cruz', '2000-01-05']];
+  const notes: Record<number, string> = { 0: 'Gift card sent last year. Wishes: a new headset.', 3: 'Wishes for a day off on her birthday.', 7: 'Cake delivered to his home last year.' };
+  return people.map(([name, date], i) => ({ id: `bday-${i + 1}`, name, date, notes: notes[i] ?? null, url: null, created_at: `${y}-01-01T00:00:00Z` }));
+}
+
+/**
+ * Made-up clients for demo mode (the real list stays in the Google Sheet). The columns match the client sheet's (one row
+ * per VA placement), minus the rate and payment columns the server leaves out.
+ */
+function sampleClients(): ClientSheet {
+  const headers = ['Company Name', 'Contact Person', 'Email', 'Whatsapp', 'Assigned VA', 'Position', 'Start Date', 'End Date', 'VA Contract', 'Client Contract'];
+  const rows = [
+    ['Bayside Dental Studio', 'Lena Park', 'lena@baysidedental.example', '+1 555 0101', 'Ana Santos', 'Executive Assistant', '03/03/2025', '', 'Signed', 'Signed'],
+    ['Bayside Dental Studio', 'Lena Park', 'lena@baysidedental.example', '+1 555 0101', 'Gia Torres', 'Appointment Setter', '08/11/2025', '', 'Signed', 'Signed'],
+    ['Northpeak Realty', 'Marcus Hale', 'marcus@northpeak.example', 'N/A', 'Ben Reyes', 'Lead Generation', '06/16/2025', '', 'Signed', 'Signed'],
+    ['Copper Kettle Bakery', 'Rosa Jimenez', 'hello@copperkettle.example', '+1 555 0178', 'Carla Cruz', 'Social Media Manager', '09/01/2025', '', 'Signed', 'Pending'],
+    ['Ironline Logistics', 'Tom Becker', 'tom@ironline.example', '+1 555 0192', 'Dino Bautista', 'Admin Assistant', '01/08/2026', '', 'Pending', 'Pending'],
+    ['Bright Path Tutoring', 'Amira Cole', 'amira@brightpath.example', 'N/A', 'Ella Garcia', 'Copywriter', '02/02/2025', '10/31/2025', 'Signed', 'Signed'],
+    ['Summit Fitness Co.', 'Jada Brooks', 'jada@summitfit.example', '+1 555 0137', 'Franco Mendoza', 'Marketing/GA', '05/05/2025', '12/15/2025', 'Signed', 'Signed'],
+  ];
+  return { headers, rows, row_numbers: rows.map((_, i) => i + 2), fetched_at: new Date().toISOString() };
+}
+
+/**
+ * Made-up employees for demo mode (the real list stays in the Google Sheet). The columns match the employee sheet's,
+ * minus the payroll and government-ID columns the server leaves out.
+ */
+function sampleEmployees(): ClientSheet {
+  const headers = ['Active/Inactive', 'Employee Number', 'Hire Date', 'HMO', 'HMO ISSUANCE', 'Last Name', 'Given Name', 'Middle Name', 'Date of Birth',
+    'Marital Status', 'Number of Dependents', 'Complete Address', 'Contact Number', 'Personal Email Address', 'Emergency Contact Person Name', 'Emergency Contact Person Number'];
+  const people: [string, string, string, string][] = [
+    ['Santos', 'Ana', 'Reyes', 'Single'], ['Reyes', 'Ben', 'Cruz', 'Married'], ['Cruz', 'Carla', 'Lim', 'Single'], ['Bautista', 'Dino', 'Ramos', 'Single'],
+    ['Garcia', 'Ella', 'Torres', 'Married'], ['Mendoza', 'Franco', 'Aquino', 'Single'], ['Torres', 'Gia', 'Flores', 'Single'], ['Navarro', 'Hans', 'Castillo', 'Married'],
+  ];
+  const towns = ['Quezon City', 'Pasig City', 'Cebu City', 'Davao City', 'Makati City', 'Iloilo City', 'Baguio City', 'Taguig City'];
+  const rows = people.map(([last, given, middle, marital], i) => [
+    i === 2 || i === 6 ? 'Inactive' : 'Active', `RA${String(101 + i).padStart(3, '0')}`, `${(i % 12) + 1}/${(i * 3) % 27 + 1}/202${3 + (i % 3)}`,
+    i % 3 === 0 ? 'NO' : 'YES', i % 3 === 0 ? '' : `${((i + 4) % 12) + 1}/1/202${4 + (i % 2)}`, last, given, middle, `${((i * 5) % 12) + 1}/${(i * 7) % 27 + 1}/${1985 + i * 2}`,
+    marital, String(marital === 'Married' ? (i % 3) + 1 : 0), `${10 + i * 7} Sample Street, ${towns[i]}`, `0917 555 ${String(1200 + i * 41).slice(-4)}`,
+    `${given.toLowerCase()}.${last.toLowerCase()}@example.com`, `${['Rosa', 'Mario', 'Lito', 'Nena'][i % 4]} ${last}`, `0918 555 ${String(3400 + i * 53).slice(-4)}`,
+  ]);
+  return { headers, rows, row_numbers: rows.map((_, i) => i + 2), fetched_at: new Date().toISOString() };
+}
+
+/** Made-up Academy members for demo mode (the real ones stay in Notion). */
+function sampleAcademy(t0: string): AcademyMember[] {
+  const first = ['Ana', 'Ben', 'Carla', 'Dino', 'Ella', 'Franco', 'Gia', 'Hans', 'Iris', 'Jomar', 'Kaye', 'Leo', 'Mika', 'Nico', 'Olive', 'Paolo', 'Quinn', 'Rina', 'Sam', 'Tess', 'Uly', 'Vina', 'Wes', 'Yna'];
+  const last = ['Santos', 'Reyes', 'Cruz', 'Bautista', 'Garcia', 'Mendoza', 'Torres', 'Flores', 'Navarro', 'Ramos', 'Aquino', 'Castillo'];
+  const notes = ['Needs help with Canva', 'Strong English, shy on calls', 'Has 2 years admin experience', 'Waiting on laptop upgrade', 'Wants to focus on social media', null, null, 'Ready for client interviews', null, 'Missed last session'];
+  return first.map((f, i) => {
+    const name = `${f} ${last[(i * 5) % last.length]}`;
+    const coached = i % 5 === 3 ? null : addDays(t0, -((i * 7) % 45));
+    return { id: `demo-academy-${i}`, name, email: i % 9 === 8 ? null : `${f.toLowerCase()}.${last[(i * 5) % last.length].toLowerCase()}@example.com`,
+      phone: i % 9 === 8 ? null : `+63 9${String(10 + i).padStart(2, '0')} 555 ${String(1000 + i * 37).slice(-4)}`,
+      last_coaching: coached, next_topic: ACADEMY_TOPICS[(i * 3) % ACADEMY_TOPICS.length], notes: notes[i % notes.length], url: null, created_at: at(addDays(t0, -60 + i * 2), 9) };
+  });
+}
 type Db = Omit<Store, 'me'>;
 
 const uid = () => crypto.randomUUID();
@@ -596,6 +701,189 @@ export function createDemoBackend(): Backend {
       Object.assign(a, { mode: 'manual', status: platform === 'linkedin' || platform === 'tiktok' ? 'pending_approval' : 'not_connected', last_error: null });
       save();
     },
+    async academyMembers() {
+      const d = db.departments.find((x) => x.slug === 'academy-coaching');
+      if (!d || !canAccess(d.id)) throw new Error('You don’t have access to the Academy members list.');
+      const raw = localStorage.getItem(ACADEMY_KEY);
+      const members: AcademyMember[] = raw ? JSON.parse(raw) : sampleAcademy(today());
+      if (!raw) localStorage.setItem(ACADEMY_KEY, JSON.stringify(members));
+      return { members: [...members].sort((a, b) => a.name.localeCompare(b.name)), topics: ACADEMY_TOPICS };
+    },
+    async addAcademyMember(m) {
+      const d = db.departments.find((x) => x.slug === 'academy-coaching');
+      if (!d || !canAccess(d.id)) deny();
+      const name = m.name.trim();
+      if (!name) throw new Error('Enter a name.');
+      if (m.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(m.email)) throw new Error('That email address doesn’t look right.');
+      const { members } = await this.academyMembers();
+      const added: AcademyMember = { ...m, name, id: uid(), url: null, created_at: now() };
+      localStorage.setItem(ACADEMY_KEY, JSON.stringify([...members, added]));
+      log('created', 'academy member', d!.id, name); save();
+      return added;
+    },
+    async academyEnrollees() {
+      const d = db.departments.find((x) => x.slug === 'academy-coaching');
+      if (!d || !canAccess(d.id)) throw new Error('You don’t have access to the Academy pages.');
+      const raw = localStorage.getItem(ENROLLEES_KEY);
+      const sheet: EnrolleeSheet = raw ? JSON.parse(raw) : sampleEnrollees();
+      if (!raw) localStorage.setItem(ENROLLEES_KEY, JSON.stringify(sheet));
+      return { ...sheet, fetched_at: now() };
+    },
+    async lessonPlan() {
+      const d = db.departments.find((x) => x.slug === 'academy-coaching');
+      if (!d || !canAccess(d.id)) throw new Error('You don’t have access to the Academy pages.');
+      return JSON.parse(localStorage.getItem(LESSONS_KEY) ?? '[]') as LessonRecord[];
+    },
+    async saveLesson(lessonId, patch) {
+      const d = db.departments.find((x) => x.slug === 'academy-coaching');
+      if (!d || !canAccess(d.id)) deny();
+      const p = validatePatch(patch);
+      const rows = await this.lessonPlan();
+      let r = rows.find((x) => x.lesson_id === lessonId);
+      const before = r ? { ...r } : null;
+      if (!r) { r = { lesson_id: lessonId, status: 'Not Started', owner: 'Carol', notes: null, asset_url: null, custom: null }; rows.push(r); }
+      Object.assign(r, p, { updated_at: now() });
+      localStorage.setItem(LESSONS_KEY, JSON.stringify(rows));
+      const what = [p.status !== undefined && p.status !== before?.status ? `status ${p.status.toLowerCase()}` : '', p.owner !== undefined && p.owner !== (before?.owner ?? 'Carol') ? `owner ${p.owner}` : '',
+        'notes' in p && p.notes !== (before?.notes ?? null) ? 'notes' : '', 'asset_url' in p && p.asset_url !== (before?.asset_url ?? null) ? 'asset link' : '',
+        'content' in p && JSON.stringify(p.content) !== JSON.stringify(before?.content ?? null) ? (p.content ? 'content edited' : 'content restored') : ''].filter(Boolean).join(', ');
+      if (what) { log('update', 'lesson', d!.id, `${lessonId}: ${what}`); save(); }
+      return { ...r };
+    },
+    async addLesson(lessonId, custom) {
+      const d = db.departments.find((x) => x.slug === 'academy-coaching');
+      if (!d || !canAccess(d.id)) deny();
+      const rows = await this.lessonPlan();
+      if (rows.some((x) => x.lesson_id === lessonId)) throw new Error(`${lessonId} was just taken. Try again.`);
+      const r: LessonRecord = { lesson_id: lessonId, status: 'Not Started', owner: 'Carol', notes: null, asset_url: null, custom, updated_at: now() };
+      localStorage.setItem(LESSONS_KEY, JSON.stringify([...rows, r]));
+      log('created', 'lesson', d!.id, `${lessonId} · ${custom.title}`); save();
+      return { ...r };
+    },
+    async birthdays() {
+      if (!isAdmin()) throw new Error('Only an admin can see the Human Resource pages.');
+      const raw = localStorage.getItem(BIRTHDAYS_KEY);
+      const list: Birthday[] = raw ? JSON.parse(raw) : sampleBirthdays();
+      if (!raw) localStorage.setItem(BIRTHDAYS_KEY, JSON.stringify(list));
+      return [...list].sort((a, b) => a.name.localeCompare(b.name));
+    },
+    async addBirthday(b) {
+      if (!isAdmin()) deny();
+      const v = validateBirthday(b) as BirthdayInput;
+      const added: Birthday = { id: uid(), name: v.name, date: v.date, notes: v.notes ?? null, url: null, created_at: now() };
+      localStorage.setItem(BIRTHDAYS_KEY, JSON.stringify([...(await this.birthdays()), added]));
+      log('created', 'birthday', null, v.name); save();
+      return added;
+    },
+    async updateBirthday(id, patch) {
+      if (!isAdmin()) deny();
+      const v = validateBirthday(patch, true);
+      const list = await this.birthdays();
+      const b = list.find((x) => x.id === id);
+      if (!b) throw new Error('That entry isn’t in the Birthdays list any more. Press Refresh.');
+      Object.assign(b, v);
+      b.notes ??= null;
+      localStorage.setItem(BIRTHDAYS_KEY, JSON.stringify(list));
+      log('update', 'birthday', null, `${b.name}: ${Object.keys(v).join(', ')}`); save();
+      return { ...b };
+    },
+    async directory(which) {
+      if (!isAdmin()) throw new Error('Only an admin can see the Human Resource pages.');
+      const key = DIRECTORY_KEYS[which];
+      const raw = localStorage.getItem(key);
+      const sheet: ClientSheet = raw ? JSON.parse(raw) : which === 'clients' ? sampleClients() : sampleEmployees();
+      if (!raw) localStorage.setItem(key, JSON.stringify(sheet));
+      return { ...sheet, fetched_at: now() };
+    },
+    async updateDirectoryCell(which, rowNumber, col, value, expect, header) {
+      if (!isAdmin()) deny();
+      const sheet = await this.directory(which);
+      const row = sheet.rows[sheet.row_numbers.indexOf(rowNumber)];
+      if (!row || row.some((c, i) => c !== (expect[i] ?? ''))) throw new Error('The sheet changed since this page loaded. Press Refresh and try again.');
+      if (col < 0 || col >= sheet.headers.length) throw new Error('Unknown column. Press Refresh.');
+      row[col] = cleanCell(sheet.headers[col], value);
+      localStorage.setItem(DIRECTORY_KEYS[which], JSON.stringify(sheet));
+      log('update', which.slice(0, -1), null, `${rowLabel(sheet.headers, row)}: ${header}`); save();
+      return { row: [...row], row_number: rowNumber };
+    },
+    async addDirectoryRow(which, values) {
+      if (!isAdmin()) deny();
+      const sheet = await this.directory(which);
+      const row = cleanClient(sheet.headers, values, which.slice(0, -1));
+      const row_number = Math.max(1, ...sheet.row_numbers) + 1;
+      sheet.rows.push(row); sheet.row_numbers.push(row_number);
+      localStorage.setItem(DIRECTORY_KEYS[which], JSON.stringify(sheet));
+      log('created', which.slice(0, -1), null, rowLabel(sheet.headers, row)); save();
+      return { row, row_number };
+    },
+    async addDirectoryField(which, name) {
+      if (!isAdmin()) deny();
+      const sheet = await this.directory(which);
+      const header = cleanFieldName(name, sheet.headers);
+      if (sheet.headers.length >= 26) throw new Error('The sheet has no free column left in A–Z.');
+      sheet.headers.push(header); sheet.rows.forEach((r) => r.push(''));
+      localStorage.setItem(DIRECTORY_KEYS[which], JSON.stringify(sheet));
+      log('update', which.slice(0, -1), null, `New field “${header}”`); save();
+      const column = String.fromCharCode(64 + sheet.headers.length);
+      return { header, column };
+    },
+    async addEnrollee(values) {
+      const d = db.departments.find((x) => x.slug === 'academy-coaching');
+      if (!d || !canAccess(d.id)) deny();
+      const row = cleanEnrollee(values);
+      const sheet = await this.academyEnrollees();
+      const dup = duplicateRow(row, sheet);
+      if (dup) throw new Error(`${row[3]} is already in the sheet (row ${dup}). Use that entry, or mark it Duplicate.`);
+      const row_number = Math.max(1, ...sheet.row_numbers) + 1;
+      sheet.rows.push(row); sheet.row_numbers.push(row_number);
+      localStorage.setItem(ENROLLEES_KEY, JSON.stringify(sheet));
+      log('created', 'enrollee', d!.id, `${row[4] || row[3]}${row[0] ? ` (${row[0].toLowerCase()})` : ''}`);
+      const member: EnrolleeStatusResult['member'] = { added: null, existing: false };
+      if (row[0] === 'APPROVED') {
+        const m = enrolleeToMember(row);
+        const { members } = await this.academyMembers();
+        if (alreadyMember(m, members)) member.existing = true;
+        else member.added = await this.addAcademyMember(m);
+      }
+      save();
+      return { row: [...row], row_number, member };
+    },
+    async setEnrolleeStatus(rowNumber, status, expect) {
+      const d = db.departments.find((x) => x.slug === 'academy-coaching');
+      if (!d || !canAccess(d.id)) deny();
+      if (!['APPROVED', 'DECLINED', 'DUPLICATE'].includes(status)) throw new Error('Pick Approved, Declined or Duplicate.');
+      const sheet = await this.academyEnrollees();
+      const i = sheet.row_numbers.indexOf(rowNumber);
+      const row = sheet.rows[i];
+      if (!row || row[3].toLowerCase() !== expect.email.trim().toLowerCase() || row[4].toLowerCase() !== expect.name.trim().toLowerCase()) throw new Error('The sheet changed since this page loaded. Press Refresh and try again.');
+      row[0] = status;
+      localStorage.setItem(ENROLLEES_KEY, JSON.stringify(sheet));
+      log('update', 'enrollee', d!.id, `${row[4] || row[3]}: status ${status.toLowerCase()}`);
+      const member: EnrolleeStatusResult['member'] = { added: null, existing: false };
+      if (status === 'APPROVED') {
+        const m = enrolleeToMember(row);
+        const { members } = await this.academyMembers();
+        if (alreadyMember(m, members)) member.existing = true;
+        else member.added = await this.addAcademyMember(m);
+      }
+      save();
+      return { row: [...row], member };
+    },
+    async updateAcademyMember(id, patch) {
+      const d = db.departments.find((x) => x.slug === 'academy-coaching');
+      if (!d || !canAccess(d.id)) deny();
+      const clean = Object.fromEntries(Object.entries(patch).map(([k, v]) => [k, typeof v === 'string' ? (v.trim() || null) : v ?? null])) as Partial<AcademyMember>;
+      if ('name' in clean && !clean.name) throw new Error('Enter a name.');
+      if (clean.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean.email)) throw new Error('That email address doesn’t look right.');
+      if (clean.phone && !/^[+\d][\d\s()./-]{5,}$/.test(clean.phone)) throw new Error('That phone number doesn’t look right.');
+      const { members } = await this.academyMembers();
+      const m = members.find((x) => x.id === id);
+      if (!m) throw new Error('That member isn’t in the list any more.');
+      Object.assign(m, clean);
+      localStorage.setItem(ACADEMY_KEY, JSON.stringify(members));
+      log('update', 'academy member', d!.id, `${m.name}: ${Object.keys(clean).map((k) => k.replace('_', ' ')).join(', ')}`); save();
+      return { ...m };
+    },
     async updateSocialAccount(id, patch) {
       if (!isAdmin()) deny();
       Object.assign(db.social!.accounts.find((x) => x.id === id)!, patch); save();
@@ -698,4 +986,4 @@ export function resolveLabel(label: string, profiles: Profile[]): Profile | unde
   return undefined;
 }
 
-export function resetDemo() { localStorage.removeItem(KEY); localStorage.removeItem(USER_KEY); }
+export function resetDemo() { localStorage.removeItem(KEY); localStorage.removeItem(USER_KEY); localStorage.removeItem(ACADEMY_KEY); localStorage.removeItem(ENROLLEES_KEY); localStorage.removeItem(LESSONS_KEY); localStorage.removeItem(BIRTHDAYS_KEY); localStorage.removeItem(CLIENTS_KEY); localStorage.removeItem(EMPLOYEES_KEY); }

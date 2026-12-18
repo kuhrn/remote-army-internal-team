@@ -6,7 +6,7 @@ import { Avatar, Empty } from './ui';
 const ENTITY: Record<string, string> = {
   task: 'task', actual: 'KPI actual', 'inbox counts': 'shared inbox counts', metrics: 'KPI', targets: 'target', task_templates: 'daily task template',
   department_heads: 'department access', profiles: 'profile', user: '', 'daily report': 'daily report', 'weekly report': 'weekly report',
-  social: 'social numbers', lead: 'social lead', post: 'social post',
+  social: 'social numbers', 'academy member': 'Academy member', enrollee: 'enrollee', lesson: 'lesson plan', birthday: 'birthday', client: 'client', employee: 'employee', lead: 'social lead', post: 'social post',
 };
 const VERB: Record<string, string> = { insert: 'added', update: 'changed', delete: 'removed' };
 

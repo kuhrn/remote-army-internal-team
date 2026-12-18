@@ -3,6 +3,8 @@ import { useApp } from '../lib/context';
 import { todayStats } from '../lib/stats';
 import Kpis from './Kpis';
 import SocialAnalytics from './SocialAnalytics';
+import AcademyMembers from './AcademyMembers';
+import LessonPlanTile from './LessonPlanTile';
 import Tasks from './Tasks';
 import Reports from './Reports';
 import Templates from './Templates';
@@ -15,6 +17,16 @@ export default function DepartmentView({ dept }: { dept: Department }) {
   const { store, headsOf, roleName } = useApp();
   const st = todayStats(store.tasks, dept.id);
   const heads = headsOf(dept.id);
+  const academy = dept.slug === 'academy-coaching';
+  const side = (
+    <>
+      <CalendarCard dept={dept} />
+      <Reports dept={dept} />
+      <InboxActivity deptId={dept.id} />
+      <Templates dept={dept} />
+      <Section title="Activity"><ActivityFeed deptId={dept.id} limit={10} /></Section>
+    </>
+  );
   return (
     <div className="stack-lg">
       <div className="page-head">
@@ -24,18 +36,31 @@ export default function DepartmentView({ dept }: { dept: Department }) {
           {' · '}{st.done} of {st.total} today’s tasks done{st.overdue ? ` · ${st.overdue} overdue` : ''}
         </p>
       </div>
-      <Kpis dept={dept} />
-      {dept.slug === 'marketing' && <SocialAnalytics />}
-      <div className="dept-grid">
-        <Tasks dept={dept} />
-        <div className="stack-lg">
+      {academy ? (
+        // Academy: no KPI cards, shared inbox or productivity report. Calendar across the top, then
+        // Lesson Plan progress, recurring tasks + activity (left) and to-dos (right) at equal width, then the members list.
+        <>
           <CalendarCard dept={dept} />
-          <Reports dept={dept} />
-          <InboxActivity deptId={dept.id} />
-          <Templates dept={dept} />
-          <Section title="Activity"><ActivityFeed deptId={dept.id} limit={10} /></Section>
-        </div>
-      </div>
+          <LessonPlanTile />
+          <div className="dept-grid dept-grid-even">
+            <div className="stack-lg">
+              <Templates dept={dept} />
+              <Section title="Activity"><ActivityFeed deptId={dept.id} limit={10} /></Section>
+            </div>
+            <Tasks dept={dept} />
+          </div>
+          <AcademyMembers />
+        </>
+      ) : (
+        <>
+          <Kpis dept={dept} />
+          {dept.slug === 'marketing' && <SocialAnalytics />}
+          <div className="dept-grid">
+            <Tasks dept={dept} />
+            <div className="stack-lg">{side}</div>
+          </div>
+        </>
+      )}
     </div>
   );
 }

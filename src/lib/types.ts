@@ -1,3 +1,8 @@
+import type { CustomLesson, LessonPatch, LessonRecord } from './lessonPlan';
+import type { Birthday, BirthdayInput } from '../../supabase/functions/hr/birthdays';
+import type { ClientSheet } from '../../supabase/functions/hr/clientFields';
+export type { Birthday, BirthdayInput, ClientSheet };
+export type DirectoryName = 'clients' | 'employees';
 export type Role = 'admin' | 'head';
 export type TaskStatus = 'todo' | 'in_progress' | 'done';
 export type Period = 'daily' | 'weekly' | 'monthly';
@@ -105,6 +110,19 @@ export type SocialPostInput = Pick<SocialPost, 'account_id' | 'posted_at' | 'pos
 export type SocialResponseInput = Pick<SocialResponse, 'account_id' | 'channel' | 'received_at' | 'first_reply_at' | 'replied_by'>;
 export type SocialLeadInput = Pick<SocialLead, 'date' | 'platform' | 'lead_name_or_company' | 'notes' | 'utm_source'>;
 
+// --- Academy members (live from the Notion database "VA Academy Members") ---
+export interface AcademyMember {
+  id: string; name: string; email: string | null; phone: string | null;
+  last_coaching: string | null; next_topic: string | null; notes: string | null;
+  url: string | null; created_at: string | null;
+}
+/** Academy enrollees: columns B–M of the application form responses sheet, as shown there. row_numbers[i] is rows[i]'s row in the sheet. */
+export interface EnrolleeSheet { headers: string[]; rows: string[][]; row_numbers: number[]; fetched_at: string }
+export type EnrolleeStatus = 'APPROVED' | 'DECLINED' | 'DUPLICATE';
+/** What happened when a status was set: the updated row, and for Approved whether they were added to the Academy members. */
+export interface EnrolleeStatusResult { row: string[]; row_number?: number; member: { added: AcademyMember | null; existing: boolean; error?: string } }
+export type AcademyMemberInput = Omit<AcademyMember, 'id' | 'url' | 'created_at'>;
+
 export type InboxInput = Pick<InboxActivity, 'date' | 'mailbox' | 'label' | 'item_count'> & { note?: string | null; department_id?: string | null };
 
 export interface Store {
@@ -194,6 +212,35 @@ export interface Backend {
   socialConnect(platform: SocialPlatform, returnTo: string): Promise<string | null>;
   socialDisconnect(platform: SocialPlatform): Promise<void>;
   updateSocialAccount(id: string, patch: Partial<Pick<SocialAccount, 'handle' | 'display_name'>>): Promise<void>;
+  /** Academy members from Notion (Kern and the Academy head only), and adding one (written to Notion). */
+  academyMembers(): Promise<{ members: AcademyMember[]; topics: string[] }>;
+  addAcademyMember(m: AcademyMemberInput): Promise<AcademyMember>;
+  /** Changes some fields of a member (written to Notion); returns the member as saved. */
+  updateAcademyMember(id: string, patch: Partial<AcademyMemberInput>): Promise<AcademyMember>;
+  /** Academy enrollees from the Google Sheet (read only; Kern and the Academy head only). */
+  academyEnrollees(): Promise<EnrolleeSheet>;
+  /** Sets an enrollee's Status in the sheet (email and name must still match that row). Approved also adds them to the Academy members. */
+  setEnrolleeStatus(rowNumber: number, status: EnrolleeStatus, expect: { email: string; name: string }): Promise<EnrolleeStatusResult>;
+  /** Adds a new entry (columns B–M) below the last row of the enrollees sheet. Approved entries are also added to Members. */
+  /** Human Resource → Birthdays, live from the Notion "Birthdays" database. Admins only. */
+  birthdays(): Promise<Birthday[]>;
+  addBirthday(b: BirthdayInput): Promise<Birthday>;
+  updateBirthday(id: string, patch: Partial<BirthdayInput>): Promise<Birthday>;
+  /**
+   * Human Resource → Client Directory / Employee Directory, live from their Google Sheets (columns from the header row).
+   * Admins only. Money and government-ID columns are left out on the server.
+   */
+  directory(which: DirectoryName): Promise<ClientSheet>;
+  /** Changes one cell; `expect` is the row as the page showed it (nothing is written if the sheet changed). */
+  updateDirectoryCell(which: DirectoryName, rowNumber: number, col: number, value: string, expect: string[], header: string): Promise<{ row: string[]; row_number: number }>;
+  addDirectoryRow(which: DirectoryName, values: string[]): Promise<{ row: string[]; row_number: number }>;
+  /** Adds a new field: a new column at the end of the sheet, titled `name` (money and ID fields are refused). */
+  addDirectoryField(which: DirectoryName, name: string): Promise<{ header: string; column: string }>;
+  addEnrollee(values: string[]): Promise<EnrolleeStatusResult & { row_number: number }>;
+  /** VA Academy Lesson Plan: Carol's saved changes (status, owner, notes, asset link, edited content) and the lessons she added. Academy access only. */
+  lessonPlan(): Promise<LessonRecord[]>;
+  saveLesson(lessonId: string, patch: LessonPatch): Promise<LessonRecord>;
+  addLesson(lessonId: string, lesson: CustomLesson): Promise<LessonRecord>;
   setUserDepartments(userId: string, departmentIds: string[]): Promise<void>;
   updateProfile(userId: string, patch: Partial<Pick<Profile, 'full_name' | 'role' | 'role_name_id'>>): Promise<void>;
 }

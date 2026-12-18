@@ -1,3 +1,6 @@
+import { validatePatch } from './lessonPlan';
+
+const LESSON_COLS = 'lesson_id,status,owner,notes,asset_url,custom,content,updated_at';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import type { Backend, SocialData, Store } from './types';
 import { addDays, today } from './time';
@@ -166,6 +169,29 @@ export function createSupabaseBackend(url: string, anonKey: string): Backend {
     async socialRefresh() { await socialFn(sb, { action: 'sync' }); },
     async socialConnect(platform, returnTo) { return (await socialFn(sb, { action: 'connect_url', platform, return_to: returnTo })).url as string; },
     async socialDisconnect(platform) { await socialFn(sb, { action: 'disconnect', platform }); },
+    async academyMembers() { const d = await academyFn(sb, { action: 'list' }); return { members: d.members, topics: d.topics }; },
+    async addAcademyMember(member) { return (await academyFn(sb, { action: 'create', member })).member; },
+    async academyEnrollees() { return await academyFn(sb, { action: 'enrollees' }); },
+    async lessonPlan() { return (await must(sb.from('academy_lessons').select(LESSON_COLS))) ?? []; },
+    async saveLesson(lesson_id, patch) {
+      const p = validatePatch(patch);
+      return (await must(sb.from('academy_lessons').upsert({ lesson_id, ...p }, { onConflict: 'lesson_id' }).select(LESSON_COLS).single()))!;
+    },
+    async addLesson(lesson_id, custom) {
+      const { data, error } = await sb.from('academy_lessons').insert({ lesson_id, custom }).select(LESSON_COLS).single();
+      if (error) throw new Error(error.code === '23505' ? `${lesson_id} was just taken. Try again.` : error.message);
+      return data;
+    },
+    async birthdays() { return (await hrFn(sb, { action: 'birthdays' })).birthdays; },
+    async addBirthday(birthday) { return (await hrFn(sb, { action: 'birthday_create', birthday })).birthday; },
+    async updateBirthday(id, patch) { return (await hrFn(sb, { action: 'birthday_update', id, patch })).birthday; },
+    async directory(which) { return await hrFn(sb, { action: which }); },
+    async updateDirectoryCell(which, row, col, value, expect, header) { return await hrFn(sb, { action: `${which.slice(0, -1)}_update`, row, col, value, expect, header }); },
+    async addDirectoryRow(which, values) { return await hrFn(sb, { action: `${which.slice(0, -1)}_add`, values }); },
+    async addDirectoryField(which, name) { return await hrFn(sb, { action: `${which.slice(0, -1)}_add_field`, name }); },
+    async addEnrollee(values) { return await academyFn(sb, { action: 'enrollee_add', values }); },
+    async setEnrolleeStatus(row, status, expect) { return await academyFn(sb, { action: 'enrollee_status', row, status, email: expect.email, name: expect.name }); },
+    async updateAcademyMember(id, patch) { return (await academyFn(sb, { action: 'update', id, patch })).member; },
     async updateSocialAccount(id, patch) { await must(sb.from('social_accounts').update(patch).eq('id', id)); },
     async updateProfile(userId, patch) { await must(sb.from('profiles').update(patch).eq('id', userId)); },
   };
@@ -189,6 +215,18 @@ async function loadSocial(sb: SupabaseClient, day: string): Promise<SocialData |
   const ids = (posts as { id: string }[]).map((p) => p.id);
   const postMetrics = ids.length ? await must(sb.from('social_post_metrics').select('*').in('post_id', ids.slice(0, 1000)).order('date')) : [];
   return { accounts, daily, posts, postMetrics, responses, leads, runs } as SocialData;
+}
+
+async function academyFn(sb: SupabaseClient, body: Record<string, unknown>): Promise<any> {
+  const { data, error } = await sb.functions.invoke('academy', { body });
+  if (error || data?.error) throw new Error(data?.error ?? (await readFnError(error)));
+  return data;
+}
+
+async function hrFn(sb: SupabaseClient, body: Record<string, unknown>): Promise<any> {
+  const { data, error } = await sb.functions.invoke('hr', { body });
+  if (error || data?.error) throw new Error(data?.error ?? (await readFnError(error)));
+  return data;
 }
 
 async function socialFn(sb: SupabaseClient, body: Record<string, unknown>): Promise<any> {

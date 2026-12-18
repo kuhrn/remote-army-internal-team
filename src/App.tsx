@@ -9,6 +9,11 @@ import Login from './components/Login';
 import Overview from './components/Overview';
 import DepartmentView from './components/DepartmentView';
 import Settings from './components/Settings';
+import AcademyMembers from './components/AcademyMembers';
+import Enrollees from './components/Enrollees';
+import LessonPlan from './components/LessonPlan';
+import Birthdays from './components/Birthdays';
+import { ClientDirectory, EmployeeDirectory } from './components/SheetDirectory';
 import AppearancePanel from './components/AppearancePanel';
 import { CalendarGate, CalendarPanel, needsCalendar } from './components/Calendar';
 import { Avatar, Logo } from './components/ui';
@@ -97,7 +102,13 @@ export default function App() {
       headsOf: (deptId) => store.heads.filter((h) => h.department_id === deptId).map((h) => byId.get(h.user_id)).filter((p): p is NonNullable<typeof p> => !!p && p.active),
       canEditDept: (deptId) => isAdmin || store.heads.some((h) => h.department_id === deptId && h.user_id === store.me.id),
       run: async (fn, success) => {
-        try { await fn(); if (success) setToast({ text: success, kind: 'ok' }); await reload(); return true; }
+        try {
+          const r = await fn();
+          const msg = typeof success === 'function' ? success(r) : success;
+          if (typeof msg === 'string') setToast({ text: msg, kind: 'ok' });
+          else if (msg) { play('error'); setToast({ text: msg.error, kind: 'error' }); }
+          await reload(); return true;
+        }
         catch (e) { play('error'); setToast({ text: (e as Error).message, kind: 'error' }); await reload(); return false; }
       },
     };
@@ -122,17 +133,28 @@ export default function App() {
   const myCal = ctx.store.calendarConnections.find((c) => c.user_id === ctx.store.me.id);
   // Sidebar, in this order: Overview, the departments (Marketing, Academy, Lead Generation),
   // then Applications and Human Resource (blank for now, admin only). People & setup sits apart at the bottom.
-  const tabs: { key: string; label: string; icon: IconName }[] = [
+  // Academy has "Members", "Enrollees" and "Lesson Plan" subpages right under it; Human Resource has
+  // "Process Documents", "Birthdays", "Client Directory" and "Employee Directory".
+  const tabs: Tab[] = [
     ...(isAdmin ? [{ key: 'overview', label: 'Overview', icon: 'overview' as IconName }] : []),
-    ...[...s.departments].sort((a, b) => a.sort_order - b.sort_order).map((d) => ({ key: `d/${d.slug}`, label: d.name, icon: deptIcon(d.slug) })),
+    ...[...s.departments].sort((a, b) => a.sort_order - b.sort_order).flatMap((d): Tab[] => [
+      { key: `d/${d.slug}`, label: d.name, icon: deptIcon(d.slug) },
+      ...(d.slug === ACADEMY ? [
+        { key: `d/${d.slug}/members`, label: 'Members', icon: 'members' as IconName, sub: true, parent: `d/${d.slug}` },
+        { key: `d/${d.slug}/enrollees`, label: 'Enrollees', icon: 'enrollees' as IconName, sub: true, parent: `d/${d.slug}` },
+        { key: `d/${d.slug}/lesson-plan`, label: 'Lesson Plan', icon: 'lessons' as IconName, sub: true, parent: `d/${d.slug}` },
+      ] : []),
+    ]),
     ...(isAdmin ? [
       { key: 'applications', label: 'Applications', icon: 'applications' as IconName },
       { key: 'hr', label: 'Human Resource', icon: 'hr' as IconName },
+      ...HR_PAGES.map((p) => ({ key: `hr/${p.slug}`, label: p.label, icon: p.icon, sub: true, parent: 'hr' })),
     ] : []),
   ];
-  const footTabs = isAdmin ? [{ key: 'settings', label: 'People & setup', icon: 'settings' as IconName }] : [];
+  const footTabs: Tab[] = isAdmin ? [{ key: 'settings', label: 'People & setup', icon: 'settings' as IconName }] : [];
   const allTabs = [...tabs, ...footTabs];
-  const active = allTabs.find((t) => t.key === hash)?.key ?? allTabs[0]?.key;
+  const route = hash.split('?')[0]; // e.g. lesson-plan?lesson=AB-01 opens a lesson on that page
+  const active = allTabs.find((t) => t.key === route)?.key ?? allTabs[0]?.key;
   const dept = active?.startsWith('d/') ? s.departments.find((d) => `d/${d.slug}` === active) : undefined;
 
   return (
@@ -150,7 +172,18 @@ export default function App() {
             </button>
           </div>
           <nav className="side-nav">
-            {tabs.map((t) => <SideLink key={t.key} t={t} active={t.key === active} mini={mini} />)}
+            {tabs.filter((t) => !t.sub).map((t) => {
+              const link = <SideLink key={t.key} t={t} active={t.key === active} inSection={t.key === allTabs.find((x) => x.key === active)?.parent} mini={mini} />;
+              const subs = tabs.filter((x) => x.parent === t.key);
+              if (!subs.length) return link;
+              // Subpages stay hidden until the pointer is over the main page's link (or keyboard focus reaches it).
+              return (
+                <div key={t.key} className="side-group">
+                  {link}
+                  <div className="side-subs"><div>{subs.map((x) => <SideLink key={x.key} t={x} active={x.key === active} mini={mini} />)}</div></div>
+                </div>
+              );
+            })}
           </nav>
           {footTabs.length > 0 && (
             <nav className="side-nav side-foot" aria-label="Admin">
@@ -183,6 +216,13 @@ export default function App() {
             : active === 'settings' ? <Settings />
             : active === 'applications' ? <BlankPage title="Applications" />
             : active === 'hr' ? <BlankPage title="Human Resource" />
+            : active === 'hr/birthdays' ? <Birthdays />
+            : active === 'hr/client-directory' ? <ClientDirectory />
+            : active === 'hr/employee-directory' ? <EmployeeDirectory />
+            : active?.startsWith('hr/') ? <BlankPage title={HR_PAGES.find((p) => `hr/${p.slug}` === active)?.label ?? 'Human Resource'} />
+            : active === `d/${ACADEMY}/members` ? <MembersPage />
+            : active === `d/${ACADEMY}/enrollees` ? <Enrollees />
+            : active === `d/${ACADEMY}/lesson-plan` ? <LessonPlan />
             : dept ? <DepartmentView dept={dept} /> : null}
         </main>
         </div>
@@ -194,25 +234,54 @@ export default function App() {
   );
 }
 
+function MembersPage() {
+  return (
+    <div className="stack-lg">
+      <div className="page-head">
+        <h1>Academy members</h1>
+        <p className="muted">Everyone in VA Academy, from the Notion members list. Click any field to change it.</p>
+      </div>
+      <AcademyMembers />
+    </div>
+  );
+}
+
 function BlankPage({ title }: { title: string }) {
   return <div className="page-head"><h1>{title}</h1><p className="muted">Nothing here yet.</p></div>;
 }
 
-type IconName = 'overview' | 'marketing' | 'academy' | 'leads' | 'dept' | 'applications' | 'hr' | 'settings';
+type IconName = 'overview' | 'marketing' | 'academy' | 'members' | 'enrollees' | 'lessons' | 'leads' | 'dept' | 'applications' | 'hr' | 'settings'
+  | 'docs' | 'cake' | 'clients' | 'staff';
+/** Human Resource subpages (admin only, like the page itself). Process Documents is still empty. */
+const HR_PAGES: { slug: string; label: string; icon: IconName }[] = [
+  { slug: 'process-documents', label: 'Process Documents', icon: 'docs' },
+  { slug: 'birthdays', label: 'Birthdays', icon: 'cake' },
+  { slug: 'client-directory', label: 'Client Directory', icon: 'clients' },
+  { slug: 'employee-directory', label: 'Employee Directory', icon: 'staff' },
+];
+type Tab = { key: string; label: string; icon: IconName; sub?: boolean; parent?: string };
+const ACADEMY = 'academy-coaching';
 const deptIcon = (slug: string): IconName => (slug === 'marketing' ? 'marketing' : slug.startsWith('academy') ? 'academy' : slug.startsWith('lead') ? 'leads' : 'dept');
 const ICONS: Record<IconName, string> = {
   overview: 'M4 4h7v7H4zM13 4h7v4h-7zM13 10h7v10h-7zM4 13h7v7H4z',
   marketing: 'M4 10v4h3l6 4V6L7 10H4zM16 9a4 4 0 0 1 0 6M18.5 6.5a7.5 7.5 0 0 1 0 11',
   academy: 'M2 9l10-5 10 5-10 5-10-5zM6 11v5c0 1.5 2.7 3 6 3s6-1.5 6-3v-5',
+  members: 'M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01',
+  enrollees: 'M9 4h6v3H9zM7 5H5v16h14V5h-2M9 12l2 2 4-4M9 17h6',
+  lessons: 'M4 5a2 2 0 0 1 2-2h13v15H6a2 2 0 0 0-2 2V5zM4 20a2 2 0 0 0 2 2h13v-4M9 7h6M9 11h4',
   leads: 'M3 4h18l-7 8v6l-4 2v-8L3 4z',
   dept: 'M4 20V8l8-4 8 4v12M9 20v-6h6v6',
   applications: 'M6 3h9l4 4v14H6zM14 3v5h5M9 12h7M9 16h7',
+  docs: 'M7 3h7l5 5v13H7zM14 3v5h5M10 13h6M10 17h6',
+  cake: 'M4 21h16M5 21v-7h14v7M5 17c2 0 2-1.5 3.5-1.5S10 17 12 17s2-1.5 3.5-1.5S17 17 19 17M12 14v-3M12 8.5c-1 0-1.5-.8-1.5-1.5 0-1 1.5-2.5 1.5-2.5s1.5 1.5 1.5 2.5c0 .7-.5 1.5-1.5 1.5z',
+  clients: 'M4 8h16v12H4zM9 8V5h6v3M4 13h16',
+  staff: 'M5 4h14v16H5zM12 11a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5zM8 17c.5-2 2-3 4-3s3.5 1 4 3',
   hr: 'M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM2.5 20c.5-3.5 3.2-6 6.5-6s6 2.5 6.5 6M16 4.5a3.5 3.5 0 0 1 0 6.5M18 14c2 .8 3.3 3 3.5 6',
   settings: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z',
 };
-function SideLink({ t, active, mini }: { t: { key: string; label: string; icon: IconName }; active: boolean; mini: boolean }) {
+function SideLink({ t, active, inSection, mini }: { t: Tab; active: boolean; inSection?: boolean; mini: boolean }) {
   return (
-    <a href={`#/${t.key}`} className={`side-link ${active ? 'active' : ''}`} aria-current={active ? 'page' : undefined} title={mini ? t.label : undefined}>
+    <a href={`#/${t.key}`} className={`side-link ${t.sub ? 'side-sub' : ''} ${active ? 'active' : inSection ? 'in-section' : ''}`} aria-current={active ? 'page' : undefined} title={mini ? t.label : undefined}>
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={ICONS[t.icon]} /></svg>
       <span>{t.label}</span>
     </a>

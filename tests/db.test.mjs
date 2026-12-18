@@ -24,6 +24,8 @@ await db.exec(readFileSync(new URL('0005_addon_seed.sql', root), 'utf8'));
 await db.exec(readFileSync(new URL('0006_role_names.sql', root), 'utf8'));
 await db.exec(readFileSync(new URL('0007_calendar_sync.sql', root), 'utf8'));
 await db.exec(readFileSync(new URL('0008_social_analytics.sql', root), 'utf8'));
+await db.exec(readFileSync(new URL('0009_lesson_plan.sql', root), 'utf8'));
+await db.exec(readFileSync(new URL('0010_lesson_content.sql', root), 'utf8'));
 await db.exec(`grant select, insert, update, delete on all tables in schema public to authenticated, anon;`);
 
 const ids = {
@@ -322,5 +324,33 @@ ok((await as('kern', `select count(*)::int n from social_secrets`)).rows[0].n ==
 await db.query(`update calendar_connections set status = 'revoked' where user_id = $1`, [ids.kai]);
 ok((await as('kai', `select count(*)::int n from social_leads`)).rows[0].n === 0, 'like the rest of Marketing, Kai needs her calendar connected to see it');
 await db.query(`update calendar_connections set status = 'connected' where user_id = $1`, [ids.kai]);
+
+// --- VA Academy Lesson Plan (0009) ---
+await as('carol', `insert into academy_lessons (lesson_id, status) values ('AB-01', 'Drafting')`);
+const lp1 = (await as('kern', `select status, owner, updated_by from academy_lessons where lesson_id = 'AB-01'`)).rows[0];
+ok(lp1.status === 'Drafting' && lp1.owner === 'Carol' && lp1.updated_by === ids.carol, 'Carol (Academy head) saves a lesson status; Kern sees it, with who changed it');
+await as('carol', `insert into academy_lessons (lesson_id, status, notes) values ('AB-01', 'In Review', 'Record on Monday') on conflict (lesson_id) do update set status = excluded.status, notes = excluded.notes`);
+ok((await as('carol', `select status from academy_lessons where lesson_id = 'AB-01'`)).rows[0].status === 'In Review', 'saving again updates the same lesson');
+ok((await as('kai', `select count(*)::int n from academy_lessons`)).rows[0].n === 0, 'other department heads cannot see the lesson plan');
+ok(!!(await fails('kai', `insert into academy_lessons (lesson_id, status) values ('AB-02', 'Drafting')`)), 'other department heads cannot change it');
+ok(!!(await fails('carol', `insert into academy_lessons (lesson_id, status) values ('AB-03', 'Done')`)), 'only the four statuses are allowed');
+ok(!!(await fails('carol', `insert into academy_lessons (lesson_id, asset_url) values ('AB-04', 'javascript:alert(1)')`)), 'asset links must be web links');
+await as('carol', `insert into academy_lessons (lesson_id, custom) values ('AB-12', '{"title":"Bot practice recap","objective":"Review all bots","sectionId":"ai-bots","stage":"Start Here","format":"Video","audience":"Beginner"}')`);
+await as('carol', `update academy_lessons set custom = '{"title":"x","objective":"y"}', status = 'Drafting' where lesson_id = 'AB-12'`);
+ok((await as('carol', `select custom->>'title' t from academy_lessons where lesson_id = 'AB-12'`)).rows[0].t === 'Bot practice recap', 'an added lesson keeps its content when its status changes');
+ok((await fails('carol', `delete from academy_lessons where lesson_id = 'AB-12'`)) === 'no-rows', 'only Kern can delete lesson rows');
+// --- Editing whole lessons (0010) ---
+const lc = `{"title":"Meet your AI coach v2","objective":"Use a free AI chat as a practice partner","stage":"Start Here","format":"Video","audience":"Beginner","outline":[]}`;
+await as('carol', `update academy_lessons set content = '${lc}' where lesson_id = 'AB-01'`);
+ok((await as('kern', `select content->>'title' t, status from academy_lessons where lesson_id = 'AB-01'`)).rows[0].t === 'Meet your AI coach v2', 'Carol saves an edited lesson; Kern sees it');
+ok(!!(await fails('carol', `update academy_lessons set content = '{"title":"","objective":"x","stage":"Start Here","format":"Video","audience":"Beginner"}' where lesson_id = 'AB-01'`)), 'an edited lesson needs a title');
+ok(!!(await fails('carol', `update academy_lessons set content = '{"title":"x","objective":"y","stage":"Someday","format":"Video","audience":"Beginner"}' where lesson_id = 'AB-01'`)), 'edited stage, format and audience must be from the lists');
+ok(!!(await fails('kai', `insert into academy_lessons (lesson_id, content) values ('AB-05', '${lc}')`)), 'other department heads cannot edit lessons');
+await as('carol', `update academy_lessons set content = '${lc.replace('v2', 'v3')}' where lesson_id = 'AB-12'`);
+ok((await as('carol', `select custom->>'title' c, content->>'title' t from academy_lessons where lesson_id = 'AB-12'`)).rows[0].t === 'Meet your AI coach v3', 'added lessons can be edited too');
+await as('carol', `update academy_lessons set content = null where lesson_id = 'AB-01'`);
+const lpLog = (await db.query(`select action, summary from activity_log where entity = 'lesson' order by id`)).rows;
+ok(lpLog.some((r) => r.action === 'created' && /AB-12 · Bot practice recap/.test(r.summary)) && lpLog.some((r) => /AB-01: status in review, notes/.test(r.summary)), 'lesson changes appear in the Academy activity log');
+ok(lpLog.some((r) => r.summary === 'AB-01: content edited') && lpLog.some((r) => r.summary === 'AB-01: content restored'), 'edits and restores appear in the activity log');
 
 console.log(`\nAll ${passed} checks passed.`);

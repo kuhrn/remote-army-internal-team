@@ -8,7 +8,9 @@ import { Badge } from '../ui';
 
 const KIND = { green: 'done', red: 'alert', blue: 'olive', amber: 'progress', olive: 'olive', purple: 'olive', gray: 'muted' } as const;
 /** A hiring stage in the dashboard's own badge styles. */
-export const StageBadge = ({ s }: { s: Stage }) => <Badge kind={KIND[s.tone as keyof typeof KIND] ?? 'muted'}>{s.label}</Badge>;
+/** A stage colour as one of the dashboard's own: the badges and the Applications totals share it. */
+export const toneKind = (tone: string) => KIND[tone as keyof typeof KIND] ?? 'muted';
+export const StageBadge = ({ s }: { s: Stage }) => <Badge kind={toneKind(s.tone)}>{s.label}</Badge>;
 
 /** Filters and the open applicant live in the link (#/applications/applicants?status=hired), so they can be shared and Back works. */
 export const params = () => new URLSearchParams(window.location.hash.split('?')[1] ?? '');

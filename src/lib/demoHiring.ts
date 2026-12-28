@@ -61,7 +61,7 @@ export function demoHiring(r: HiringRequest | FormData, me: Profile): unknown {
   if (what === 'dashboard') {
     const start = d.stages.find((s) => s.is_default)!;
     return {
-      metrics: [{ key: 'total', label: 'Total Applications', value: d.applicants.length }, ...d.stages.filter((s) => s.enabled).map((s) => ({ key: s.key, label: s.label, value: count(s.key) }))],
+      metrics: [{ key: 'total', label: 'Total Applications', value: d.applicants.length, tone: 'olive' }, ...d.stages.filter((s) => s.enabled).map((s) => ({ key: s.key, label: s.label, value: count(s.key), tone: s.tone }))],
       queue: { count: count(start.key), label: start.label, status: start.key }, next: d.applicants.filter((a) => a.status.key === start.key).map(row).at(-1) ?? null, recent: d.applicants.slice(0, 5).map(row), apply_url: '',
       positions: POSITIONS.map((p) => { const x = d.applicants.filter((a) => a.positionKey === p.key); return { ...p, total: x.length, new: x.filter((a) => a.status.key === start.key).length }; }),
       hours: HOURS.map((h) => ({ ...h, count: d.applicants.filter((a) => a.hoursKey === h.key).length })),

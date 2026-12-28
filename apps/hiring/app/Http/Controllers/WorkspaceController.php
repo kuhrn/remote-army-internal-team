@@ -35,7 +35,7 @@ class WorkspaceController extends Controller
         $next = $d['nextApplicant'];
 
         return response()->json([
-            'metrics' => array_map(fn ($m) => ['key' => $m['key'], 'label' => $m['label'], 'value' => (int) $m['value']], $d['metrics']),
+            'metrics' => array_map(fn ($m) => ['key' => $m['key'], 'label' => $m['label'], 'value' => (int) $m['value'], 'tone' => $m['key'] === 'total' ? 'olive' : $this->badge($m['key'])['tone']], $d['metrics']),
             'queue' => ['count' => $d['newCount'], 'label' => $d['queueStatusLabel'], 'status' => $this->catalog->defaultKey()],
             'next' => $next ? $this->row($next) : null,
             'positions' => $d['positionCounts']->values(),

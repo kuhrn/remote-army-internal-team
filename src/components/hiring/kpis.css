@@ -1,11 +1,16 @@
 /* Applications: the stage totals. Equal boxes in one row; when space is short, the total sits on top and the stages share even rows. */
 .hiring-kpis-wrap { container-type: inline-size; }
-.hiring-kpis { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-.hiring-kpis > .card { gap: 6px; padding: 16px 14px; min-width: 0; }
-.hiring-kpis .big { line-height: 1.15; }
-/* The number with its icon beside it; a very long number pushes the icon to the line above. */
-.hiring-kpi-top { display: flex; flex-wrap: wrap-reverse; align-items: center; justify-content: space-between; gap: 4px 8px; }
-.hiring-kpi-top svg { box-sizing: content-box; flex: none; padding: 7px; border-radius: 10px; background: rgba(var(--olive-rgb), 0.1); color: var(--accent); }
+.hiring-kpis { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: 1fr; gap: 12px; }
+/* Each box, in the manner of the iPhone's Reminders cards: a round icon, the count opposite it, the name underneath. */
+.hiring-kpis > .card { gap: 10px; padding: 14px; min-width: 0; }
+.hiring-kpi-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 8px; }
+.hiring-kpi-icon { display: grid; place-items: center; flex: none; width: 32px; height: 32px; border-radius: 50%; background: var(--olive); color: #fff; }
+.hiring-kpi-icon.kpi-progress { background: #8a6410; }
+.hiring-kpi-icon.kpi-alert { background: var(--late-solid); }
+.hiring-kpi-icon.kpi-done { background: #4a6b35; }
+.hiring-kpi-icon.kpi-muted { background: #696c75; }
+.hiring-kpis .big { font-size: 28px; line-height: 1; color: var(--ink-0); font-variant-numeric: tabular-nums; }
+.hiring-kpi-name { font-size: 13px; font-weight: 600; line-height: 1.3; color: var(--muted); }
 .hiring-kpis > :first-child, .hiring-kpis > :last-child:nth-child(even) { grid-column: 1 / -1; }
 @container (min-width: 520px) {
   .hiring-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); }

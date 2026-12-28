@@ -9,7 +9,7 @@ export interface ApplicantRow {
   reference: string; name: string; email: string; mobile: string; position: string | null; hours: string | null; rate: string | null; status: Stage; applied_at: string | null;
 }
 export interface HiringDashboard {
-  metrics: { key: string; label: string; value: number }[]; queue: { count: number; label: string; status: string }; next: ApplicantRow | null;
+  metrics: { key: string; label: string; value: number; tone: string }[]; queue: { count: number; label: string; status: string }; next: ApplicantRow | null;
   positions: { key: string; label: string; total: number; new: number }[]; hours: { key: string; label: string; count: number }[]; recent: ApplicantRow[]; apply_url: string;
 }
 export type ApplicantList = Paged<ApplicantRow> & { statuses: Stage[]; positions: Choice[]; hours: Choice[]; can: { export: boolean; delete: boolean } };

@@ -86,7 +86,8 @@ class WorkspaceTest extends TestCase
         $this->assertSame('My first client', $answers['happiest_memory']['value']);
         $this->assertSame('Marketing', $answers['desired_position']['text']);
         $this->call_('GET', 'applicants/RA-0000-00000')->assertNotFound();
-        $this->call_('GET', 'dashboard')->assertJsonPath('metrics.0.value', 23)->assertJsonPath('apply_url', 'https://hiring.example.test/apply');
+        $this->call_('GET', 'dashboard')->assertJsonPath('metrics.0.value', 23)->assertJsonPath('metrics.0.tone', 'olive')
+            ->assertJsonPath('metrics.1.tone', \App\Models\ApplicantStatusDefinition::orderBy('sort_order')->first()->tone)->assertJsonPath('apply_url', 'https://hiring.example.test/apply');
     }
 
     public function test_a_status_change_shows_the_email_first_and_sends_it_once(): void

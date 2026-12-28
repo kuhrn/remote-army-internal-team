@@ -243,6 +243,9 @@ export interface Backend {
   lessonPlan(): Promise<LessonRecord[]>;
   saveLesson(lessonId: string, patch: LessonPatch): Promise<LessonRecord>;
   addLesson(lessonId: string, lesson: CustomLesson): Promise<LessonRecord>;
+  /** Applications tab (admin only): reads or changes something in the hiring app; hiringFile returns a file. */
+  hiring<T>(r: import('./hiring').HiringRequest | FormData): Promise<T>;
+  hiringFile(r: import('./hiring').HiringRequest): Promise<Blob>;
   setUserDepartments(userId: string, departmentIds: string[]): Promise<void>;
   updateProfile(userId: string, patch: Partial<Pick<Profile, 'full_name' | 'role' | 'role_name_id'>>): Promise<void>;
 }

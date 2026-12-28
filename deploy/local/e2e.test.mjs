@@ -1,0 +1,103 @@
+// End-to-end check of the running local stack: signs in for real (through the emailed link) and tries what each person
+// may and may not do. Run after deploy/up.sh and deploy/local/sample-data.sh:  node deploy/local/e2e.test.mjs
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { createClient } from '@supabase/supabase-js';
+
+const env = Object.fromEntries(readFileSync(new URL('../.env', import.meta.url), 'utf8').split('\n').filter((l) => /^[A-Z_]+=/.test(l)).map((l) => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1)]));
+assert.equal(env.MODE, 'local', 'local stack only');
+const URL_ = env.DASHBOARD_URL, HIRE = env.HIRING_URL, MAIL = 'http://localhost:8025';
+let passed = 0; const ok = (c, m) => { assert.ok(c, m); passed++; console.log('  ✓', m); };
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const until = async (fn, ms = 15000) => { const end = Date.now() + ms; for (;;) { const v = await fn(); if (v) return v; if (Date.now() > end) return null; await wait(300); } };
+
+async function signIn(who) {
+  const email = `${who}@remotearmy.test`, sb = createClient(URL_, env.ANON_KEY, { auth: { persistSession: false } });
+  const ask = () => sb.auth.signInWithOtp({ email, options: { shouldCreateUser: false } });
+  let since = Date.now() - 1000, { error } = await ask();
+  const secs = /after (\d+) second/.exec(error?.message ?? '')?.[1]; // one email a minute per person
+  if (secs) { console.log(`  (waiting ${secs}s: ${who} asked for a link a moment ago)`); await wait(secs * 1000 + 1000); since = Date.now() - 1000; ({ error } = await ask()); }
+  assert.ifError(error);
+  const msg = await until(async () => (await (await fetch(`${MAIL}/api/v1/search?query=${encodeURIComponent(`to:${email}`)}`)).json()).messages?.find((m) => Date.parse(m.Created) > since));
+  assert.ok(msg, `no email for ${who}`);
+  const link = /href="([^"]*\/auth\/v1\/verify[^"]*)"/.exec((await (await fetch(`${MAIL}/api/v1/message/${msg.ID}`)).json()).HTML)[1].replace(/&amp;/g, '&');
+  assert.ok(link.startsWith(`${URL_}/auth/v1/verify`), link);
+  const loc = (await fetch(link, { redirect: 'manual' })).headers.get('location'); const h = new URLSearchParams(loc.split('#')[1]);
+  const { error: e2 } = await sb.auth.setSession({ access_token: h.get('access_token'), refresh_token: h.get('refresh_token') }); assert.ifError(e2);
+  return sb;
+}
+
+console.log('Website and sign-in');
+const page = await fetch(URL_); ok(page.ok && (await page.text()).includes('<div id="root">'), 'the dashboard website opens');
+ok(page.headers.get('x-frame-options') === 'DENY' && page.headers.get('x-content-type-options') === 'nosniff', 'security headers are set');
+const anon = createClient(URL_, env.ANON_KEY, { auth: { persistSession: false } });
+ok((await anon.auth.signInWithOtp({ email: 'stranger@remotearmy.test', options: { shouldCreateUser: false } })).error, 'someone not invited can’t get a sign-in link');
+ok((await anon.auth.signUp({ email: 'stranger@remotearmy.test', password: 'whatever-123' })).error, 'nobody can sign themselves up');
+ok(!(await anon.from('tasks').select('id')).data?.length && !(await anon.from('profiles').select('id')).data?.length, 'signed out, no data is readable');
+const [kern, mark] = await Promise.all([signIn('kern'), signIn('mark')]); ok(true, 'Kern and Mark sign in with the emailed link');
+
+console.log('Access rules');
+const depts = (await kern.from('departments').select('id,slug')).data; ok(depts.length === 3, 'Kern sees all 3 departments');
+const mine = (await mark.from('departments').select('id,slug')).data; ok(mine.length === 1 && mine[0].slug === 'lead-generation', 'Mark sees only Lead Generation');
+const mkt = depts.find((d) => d.slug === 'marketing').id;
+ok((await mark.from('tasks').insert({ department_id: mkt, title: 'x' })).error, 'Mark can’t add a task to Marketing');
+await mark.from('profiles').update({ role: 'admin' }).eq('email', 'mark@remotearmy.test');
+ok((await kern.from('profiles').select('role').eq('email', 'mark@remotearmy.test').single()).data.role === 'head', 'Mark can’t become an admin');
+for (const t of ['calendar_secrets', 'social_secrets']) ok(!(await kern.from(t).select('*')).data?.length, `${t} can’t be read, even by an admin`);
+ok(!(await fetch(`${URL_}/rest/v1/applied`, { headers: { apikey: env.ANON_KEY, 'Accept-Profile': 'deploy' } })).ok, 'server bookkeeping isn’t exposed');
+
+console.log('Tasks and live updates');
+let live = 0, ready = false; const ch = kern.channel('t').on('system', {}, (m) => { ready ||= m.status === 'ok'; }).on('postgres_changes', { event: '*', schema: 'public', table: 'tasks' }, () => live++);
+await new Promise((r, j) => { ch.subscribe((s, e) => (s === 'SUBSCRIBED' ? r() : s === 'CHANNEL_ERROR' && j(e ?? new Error(s)))); setTimeout(() => j(new Error('live updates: no connection')), 20000); });
+assert.ok(await until(() => ready, 30000), 'live updates never became ready'); // a few seconds after a restart
+const { data: t, error: te } = await mark.from('tasks').insert({ department_id: mine[0].id, title: 'E2E check', due_date: '2030-01-01' }).select().single(); assert.ifError(te);
+const { data: done } = await mark.from('tasks').update({ status: 'done', completed_by: null }).eq('id', t.id).select().single();
+ok(done.completed_at && done.completed_by === (await mark.auth.getUser()).data.user.id, 'ticking a task records who and when, on the server');
+ok(await until(() => live > 0), 'Kern’s screen gets the change live');
+ok((await mark.from('tasks').delete().eq('id', t.id).select()).data.length === 0, 'Mark can’t delete a task');
+ok((await kern.from('tasks').delete().eq('id', t.id).select()).data.length === 1, 'Kern can');
+await kern.removeChannel(ch);
+
+console.log('Server programs');
+const call = async (sb, fn, body = {}) => { const { data, error } = await sb.functions.invoke(fn, { body }); return { data, status: error?.context?.status ?? 200, msg: error?.context ? (await error.context.json().catch(() => ({}))).error : '' }; };
+ok((await call(mark, 'hiring', { path: 'applicants' })).status === 403, 'a head can’t use Applications');
+ok((await call(anon, 'hiring', { path: 'applicants' })).status === 401, 'nor can someone signed out');
+for (const [fn, body] of [['hr', { action: 'clients' }], ['admin-users', { action: 'x' }]]) ok((await call(mark, fn, body)).status === 403, `a head can’t use ${fn}`);
+for (const [fn, body] of [['hr', { action: 'clients' }], ['academy', { action: 'enrollees' }], ['calendar', { action: 'calendars' }]]) { const r = await call(kern, fn, body); ok([400, 502].includes(r.status) && r.msg, `${fn} runs and says it isn’t connected yet`); }
+const cron = (s) => fetch(`${URL_}/functions/v1/social`, { method: 'POST', headers: { 'x-cron-secret': s }, body: '{"action":"sync_all"}' });
+ok((await cron('wrong')).status === 403 && (await cron(env.CRON_SECRET)).ok, 'timed jobs need the right secret');
+const inv = await call(kern, 'admin-users', { action: 'invite', email: 'new@remotearmy.test', full_name: 'New Person', department_ids: [mkt] });
+ok(inv.data?.ok && await until(async () => (await (await fetch(`${MAIL}/api/v1/search?query=${encodeURIComponent('to:new@remotearmy.test')}`)).json()).messages_count > 0), 'Kern’s invite reaches the new person’s inbox');
+
+console.log('Applications tab');
+const hire = async (body) => { const r = await call(kern, 'hiring', body); assert.equal(r.status, 200, `${body.path ?? 'form'}: ${r.msg}`); return r.data; };
+const dash = await hire({ path: 'dashboard' }); ok(dash.metrics[0].value >= 14 && dash.next, 'the hiring dashboard shows the totals and who is next');
+const found = await hire({ path: 'applicants', query: { search: 'Sample Applicant B' } }); ok(found.total === 1 && found.rows[0].name === 'Sample Applicant B', 'searching finds one applicant');
+const ref = found.rows[0].reference, at = `applicants/${ref}`;
+await hire({ path: 'email', method: 'PUT', data: { host: 'mail', port: 1025, encryption: 'none', username: '', from_address: 'support@remotearmyph.com', from_name: 'Remote Army PH Hiring Team', reply_to: '', enabled: true } });
+ok((await hire({ path: 'email' })).enabled, 'email settings save');
+const before = (await hire({ path: at })).status.key, next = before === 'hired' ? 'offer_sent' : 'hired', mark_ = `Checked ${Date.now()}`;
+const pre = await hire({ path: `${at}/status`, query: { status: next } });
+ok(pre.to === found.rows[0].email && pre.mail_ready && (await hire({ path: at })).status.key === before, 'the email is shown first and nothing changes yet');
+ok((await call(kern, 'hiring', { path: `${at}/status`, method: 'POST', data: { confirmation: pre.confirmation } })).status === 422, 'without confirming, nothing is sent');
+const sent = await hire({ path: `${at}/status`, method: 'POST', data: { confirmation: pre.confirmation, confirm_send: true, message: `${pre.message}\n${mark_}` } }); ok(sent.ok && !sent.attention, 'confirming saves the status and sends the email');
+const got = await until(async () => { const m = (await (await fetch(`${MAIL}/api/v1/search?query=${encodeURIComponent(`to:${pre.to}`)}`)).json()).messages?.[0]; return m && (await (await fetch(`${MAIL}/api/v1/message/${m.ID}`)).json()); });
+ok(got?.HTML.includes(mark_) && got.From.Address === 'support@remotearmyph.com', 'the applicant’s inbox gets that exact message');
+await hire({ path: `${at}/notes`, method: 'POST', data: { note: mark_ } });
+const full = await hire({ path: at }); ok(full.status.key === next && full.notes[0].note === mark_ && full.notes[0].author === 'Kern (sample)' && full.changes[0].delivery === 'sent', 'the note, status and email are on record under Kern’s name');
+const form = new FormData(); form.set('_path', at); form.set('_method', 'PUT');
+for (const x of full.answers) if (x.type !== 'file' && x.value) form.set(x.field, x.value);
+form.set('area_of_expertise', mark_); form.set('resume', new Blob([`%PDF-1.4\n${mark_}\n%%EOF`], { type: 'application/pdf' }), 'cv.pdf');
+await hire(form); const edited = await hire({ path: at }); ok(edited.answers.find((x) => x.field === 'area_of_expertise').value === mark_, 'editing an applicant saves');
+const cv = (await kern.functions.invoke('hiring', { body: { path: `${at}/files/resume` } })).data; ok((await cv.text()).includes(mark_), 'an uploaded résumé opens again');
+const csv = (await kern.functions.invoke('hiring', { body: { path: 'export', method: 'POST', query: { search: 'Sample Applicant B' }, data: { confirm_export: true } } })).data; ok((await csv.text()).trim().split('\n').length === 2, 'the CSV export follows the filters');
+const st = await hire({ path: 'stages' }); ok(st.stages.length >= 6 && st.can.manage, 'stages load');
+const s1 = st.stages.find((x) => x.key === next); ok((await hire({ path: `stages/${s1.id}/test`, method: 'POST', data: { recipient: 'kern@remotearmy.test', version: s1.version } })).ok, 'a stage’s test email sends');
+ok((await hire({ path: 'users' })).rows.some((x) => x.me) && (await hire({ path: 'activity' })).total > 3, 'team and activity load');
+ok((await call(kern, 'hiring', { path: '../../admin/users' })).status === 400, 'nothing outside the workspace can be reached');
+
+console.log('Hiring app');
+ok((await fetch(`${HIRE}/`)).ok && (await fetch(`${HIRE}/apply`)).ok, 'careers page and application form open');
+const adm = await fetch(`${HIRE}/admin/dashboard`, { redirect: 'manual' }); ok(adm.status === 302 && adm.headers.get('location') === `${HIRE}/admin/login`, 'the hiring workspace asks for a login');
+ok((await fetch(`${HIRE}/internal/workspace/dashboard`, { headers: { Authorization: `Bearer ${env.HIRING_API_TOKEN}` } })).status === 404, 'the private connection can’t be reached from outside');
+console.log(`\nAll ${passed} end-to-end checks passed.`); process.exit(0);

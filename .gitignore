@@ -6,3 +6,8 @@ dist
 supabase/.temp
 .DS_Store
 *.tsbuildinfo
+
+# Server setup: secrets, connection keys and backups stay out of git
+deploy/.env
+deploy/connections.env
+deploy/backups/

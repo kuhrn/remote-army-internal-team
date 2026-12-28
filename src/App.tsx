@@ -13,6 +13,12 @@ import AcademyMembers from './components/AcademyMembers';
 import Enrollees from './components/Enrollees';
 import LessonPlan from './components/LessonPlan';
 import Birthdays from './components/Birthdays';
+import HiringOverview from './components/hiring/HiringOverview';
+import Applicants from './components/hiring/Applicants';
+import HiringStages from './components/hiring/HiringStages';
+import HiringEmail from './components/hiring/HiringEmail';
+import HiringTeam from './components/hiring/HiringTeam';
+import HiringActivity from './components/hiring/HiringActivity';
 import { ClientDirectory, EmployeeDirectory } from './components/SheetDirectory';
 import AppearancePanel from './components/AppearancePanel';
 import { CalendarGate, CalendarPanel, needsCalendar } from './components/Calendar';
@@ -157,6 +163,7 @@ export default function App() {
     ]),
     ...(isAdmin ? [
       { key: 'applications', label: 'Applications', icon: 'applications' as IconName },
+      ...HIRING_PAGES.map((p) => ({ key: `applications/${p.slug}`, label: p.label, icon: p.icon, sub: true, parent: 'applications' })),
       { key: 'hr', label: 'Human Resource', icon: 'hr' as IconName },
       ...HR_PAGES.map((p) => ({ key: `hr/${p.slug}`, label: p.label, icon: p.icon, sub: true, parent: 'hr' })),
     ] : []),
@@ -224,7 +231,12 @@ export default function App() {
             <div className="card glass"><p>You don’t head any department yet. Ask Kern to add you to one.</p></div>
           ) : active === 'overview' ? <Overview />
             : active === 'settings' ? <Settings />
-            : active === 'applications' ? <BlankPage title="Applications" />
+            : active === 'applications' ? <HiringOverview />
+            : active === 'applications/applicants' ? <Applicants />
+            : active === 'applications/stages' ? <HiringStages />
+            : active === 'applications/email' ? <HiringEmail />
+            : active === 'applications/team' ? <HiringTeam />
+            : active === 'applications/activity' ? <HiringActivity />
             : active === 'hr' ? <BlankPage title="Human Resource" />
             : active === 'hr/birthdays' ? <Birthdays />
             : active === 'hr/client-directory' ? <ClientDirectory />
@@ -262,6 +274,14 @@ function BlankPage({ title }: { title: string }) {
 
 type IconName = 'overview' | 'marketing' | 'academy' | 'members' | 'enrollees' | 'lessons' | 'leads' | 'dept' | 'applications' | 'hr' | 'settings'
   | 'docs' | 'cake' | 'clients' | 'staff';
+/** Applications subpages (admin only): the hiring workspace, live from apps/hiring. */
+const HIRING_PAGES: { slug: string; label: string; icon: IconName }[] = [
+  { slug: 'applicants', label: 'Applicants', icon: 'enrollees' },
+  { slug: 'stages', label: 'Stages & emails', icon: 'members' },
+  { slug: 'email', label: 'Email settings', icon: 'docs' },
+  { slug: 'team', label: 'Hiring team', icon: 'staff' },
+  { slug: 'activity', label: 'Hiring activity', icon: 'lessons' },
+];
 /** Human Resource subpages (admin only, like the page itself). Process Documents is still empty. */
 const HR_PAGES: { slug: string; label: string; icon: IconName }[] = [
   { slug: 'process-documents', label: 'Process Documents', icon: 'docs' },

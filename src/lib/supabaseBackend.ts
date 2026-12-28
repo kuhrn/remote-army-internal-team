@@ -187,6 +187,16 @@ export function createSupabaseBackend(url: string, anonKey: string): Backend {
       if (error) throw new Error(error.code === '23505' ? `${lesson_id} was just taken. Try again.` : error.message);
       return data;
     },
+    async hiring(body) {
+      const { data, error } = await sb.functions.invoke('hiring', { body: body as FormData });
+      if (error || data?.error) throw new Error(data?.error ?? (await readFnError(error)));
+      return data;
+    },
+    async hiringFile(body) {
+      const { data, error } = await sb.functions.invoke('hiring', { body: { ...body } });
+      if (error) throw new Error(await readFnError(error));
+      return data as Blob;
+    },
     async birthdays() { return (await hrFn(sb, { action: 'birthdays' })).birthdays; },
     async addBirthday(birthday) { return (await hrFn(sb, { action: 'birthday_create', birthday })).birthday; },
     async updateBirthday(id, patch) { return (await hrFn(sb, { action: 'birthday_update', id, patch })).birthday; },

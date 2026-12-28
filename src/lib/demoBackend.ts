@@ -5,6 +5,8 @@ import type { Birthday, ClientSheet, EnrolleeSheet, EnrolleeStatusResult, Academ
 import { addDays, dayOfWeek, manilaDay, today, weekStart } from './time';
 import { alreadyMember, cleanEnrollee, duplicateRow, enrolleeToMember } from '../../supabase/functions/academy/sheets';
 import { validatePatch, type LessonRecord } from './lessonPlan';
+import { demoCsv, demoHiring } from './demoHiring';
+import type { HiringRequest } from './hiring';
 import { validate as validateBirthday, type BirthdayInput } from '../../supabase/functions/hr/birthdays';
 import { cleanCell, cleanClient, cleanFieldName, rowLabel } from '../../supabase/functions/hr/clientFields';
 
@@ -759,6 +761,14 @@ export function createDemoBackend(): Backend {
       localStorage.setItem(LESSONS_KEY, JSON.stringify([...rows, r]));
       log('created', 'lesson', d!.id, `${lessonId} · ${custom.title}`); save();
       return { ...r };
+    },
+    async hiring<T>(r: HiringRequest | FormData) {
+      if (!isAdmin()) throw new Error('Only an admin can see the Applications pages.');
+      return demoHiring(r, me()!) as T;
+    },
+    async hiringFile(r) {
+      if (!isAdmin()) throw new Error('Only an admin can see the Applications pages.');
+      return new Blob([r.path === 'export' ? demoCsv() : 'Demo file: no real document here.'], { type: 'text/plain' });
     },
     async birthdays() {
       if (!isAdmin()) throw new Error('Only an admin can see the Human Resource pages.');

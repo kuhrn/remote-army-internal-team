@@ -2,7 +2,7 @@
 // Run: node tests/lesson-plan.test.ts
 import assert from 'node:assert/strict';
 import { LESSONS, SECTIONS } from '../src/lib/lessonPlanData.ts';
-import { CONTENT_RULE, completeness, contentOf, matches, mergeLessons, nextLessonId, sortLessons, statusCounts, validateContent, validateCustom, validatePatch, type LessonRecord } from '../src/lib/lessonPlan.ts';
+import { CONTENT_RULE, completeness, contentOf, matches, mergeLessons, nextLessonId, pageOf, sortLessons, statusCounts, validateContent, validateCustom, validatePatch, type LessonRecord } from '../src/lib/lessonPlan.ts';
 
 let passed = 0;
 const ok = (c: unknown, msg: string) => { assert.ok(c, msg); passed++; console.log('  ✓', msg); };
@@ -68,4 +68,7 @@ ok(/title/.test(err(() => validateContent({ ...contentOf(ab2), title: ' ' }))) &
   && /minutes/.test(err(() => validateContent({ ...contentOf(ab2), outline: [{ title: 'x', minutes: 0 }] }))), 'a title is required; bad IDs and step lengths are refused');
 ok(validatePatch({ content: null }).content === null && validatePatch({ content: edited }).content!.title === 'New title', 'saving goes through the same checks');
 
+const all = Array.from({ length: Math.ceil(merged.length / 20) }, (_, i) => pageOf(merged, i + 1, 20));
+ok(all.flatMap((p) => p.rows).map((l) => l.id).join() === merged.map((l) => l.id).join() && all.every((p) => p.rows.length <= 20 && p.pages === all.length), 'the pages together hold every lesson once, in order');
+ok(pageOf([1, 2, 3], 9, 2).rows.join() === '3' && pageOf([1, 2, 3], Infinity, 2).page === 2 && pageOf([1, 2], 1, 2).pages === 1 && pageOf([], 4, 20).page === 1, 'a page past the end gives the last one, and an empty list has one page');
 console.log(`\nAll ${passed} lesson plan checks passed.`);

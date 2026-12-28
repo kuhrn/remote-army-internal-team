@@ -2,10 +2,12 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { createPortal } from 'react-dom';
 import { useApp } from '../lib/context';
 import { AUDIENCES, FORMATS, LESSONS, OWNERS, SECTIONS, STAGES, STATUSES, type Audience, type Lesson, type LessonFormat, type LessonStatus, type Owner, type Stage } from '../lib/lessonPlanData';
-import { completeness, contentOf, matches, mergeLessons, nextLessonId, sortLessons, stageLabel, statusCounts, validateContent, validateCustom, type CustomLesson, type LessonContent, type LessonPatch, type LessonRecord } from '../lib/lessonPlan';
+import { completeness, contentOf, matches, mergeLessons, nextLessonId, pageOf, sortLessons, stageLabel, statusCounts, validateContent, validateCustom, type CustomLesson, type LessonContent, type LessonPatch, type LessonRecord } from '../lib/lessonPlan';
 import { fmtWhen } from '../lib/time';
 import { Empty, Modal } from './ui';
+import { Pager } from './hiring/common';
 
+const PER_PAGE = 20; // as on Applications → Applicants
 const ROUTE = 'd/academy-coaching/lesson-plan';
 const statusClass = (s: LessonStatus) => `ls-${s.toLowerCase().replace(/\s+/g, '-')}`;
 const mins = (l: Lesson) => (l.estimatedMinutes ? (l.estimatedMinutes >= 90 ? `${Math.round(l.estimatedMinutes / 6) / 10} h` : `${l.estimatedMinutes} min`) : null);
@@ -28,6 +30,10 @@ export default function LessonPlan() {
   const [adding, setAdding] = useState(false);
   const [preview, setPreview] = useState<{ id: string; rect: DOMRect } | null>(null);
   const timer = useRef<number>(undefined);
+  const listTop = useRef<HTMLElement>(null);
+  // The page belongs to one section and set of filters: choosing others starts at page 1.
+  const view = (inSection: string) => JSON.stringify([inSection, f]);
+  const [at, setAt] = useState({ view: '', page: 1 });
 
   const load = useCallback(async () => {
     setError('');
@@ -37,6 +43,7 @@ export default function LessonPlan() {
 
   const lessons = useMemo(() => sortLessons(mergeLessons(LESSONS, records ?? []), SECTIONS), [records]);
   const shown = useMemo(() => lessons.filter((l) => matches(l, { ...f, sectionId: section })), [lessons, f, section]);
+  const paged = pageOf(shown, at.view === view(section) ? at.page : 1, PER_PAGE);
   const counts = useMemo(() => statusCounts(lessons), [lessons]);
   const open = openId ? lessons.find((l) => l.id === openId) ?? null : null;
   const filtered = !!(f.stage || f.format || f.status || f.audience || f.q);
@@ -46,6 +53,8 @@ export default function LessonPlan() {
   const closeLesson = () => {
     const id = openId;
     setOpenId(null); setLessonInUrl(null);
+    const i = shown.findIndex((l) => l.id === id);
+    if (i >= 0) setAt({ view: view(section), page: Math.floor(i / PER_PAGE) + 1 }); // its card may be on another page
     if (id) requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-lesson="${id}"]`)?.focus());
   };
 
@@ -55,6 +64,7 @@ export default function LessonPlan() {
   };
   const hidePreview = () => { window.clearTimeout(timer.current); setPreview(null); };
   useEffect(() => () => window.clearTimeout(timer.current), []);
+  const goToPage = (page: number) => { hidePreview(); setAt({ view: view(section), page }); listTop.current?.scrollIntoView({ block: 'start' }); };
 
   const save = async (id: string, patch: LessonPatch, msg: string) => {
     let saved: LessonRecord | undefined;
@@ -65,7 +75,7 @@ export default function LessonPlan() {
 
   const previewLesson = preview ? lessons.find((l) => l.id === preview.id) : null;
   const groups = SECTIONS.filter((s) => !section || s.id === section)
-    .map((s) => ({ s, items: shown.filter((l) => l.sectionId === s.id) }))
+    .map((s) => ({ s, items: paged.rows.filter((l) => l.sectionId === s.id), total: shown.filter((l) => l.sectionId === s.id).length }))
     .filter((g) => g.items.length);
 
   return (
@@ -86,7 +96,7 @@ export default function LessonPlan() {
             ))}
           </nav>
 
-          <section className="card glass lp-main" aria-label="Lessons">
+          <section ref={listTop} className="card glass lp-main" aria-label="Lessons">
             <div className="card-head wrap">
               <h3>{section ? SECTIONS.find((s) => s.id === section)!.title : 'All lessons'} <span className="count">{shown.length}</span></h3>
               <button className="btn btn-primary btn-sm" onClick={() => setAdding(true)}>+ Add lesson</button>
@@ -100,9 +110,9 @@ export default function LessonPlan() {
               <Pick label="Audience" value={f.audience} options={AUDIENCES} onChange={(v) => setF({ ...f, audience: v })} />
               {filtered && <button className="link small" onClick={() => setF({ stage: '', format: '', status: '', audience: '', q: '' })}>Clear filters</button>}
             </div>
-            {groups.length === 0 ? <Empty>{filtered ? 'No lessons match.' : 'No lessons in this section yet.'}</Empty> : groups.map(({ s, items }) => (
+            {groups.length === 0 ? <Empty>{filtered ? 'No lessons match.' : 'No lessons in this section yet.'}</Empty> : groups.map(({ s, items, total }) => (
               <div key={s.id} className="lp-group">
-                {!section && <h4 className="lp-group-title">{s.order}. {s.title} <span className="muted small">{items.length}</span></h4>}
+                {!section && <h4 className="lp-group-title">{s.order}. {s.title} <span className="muted small">{total}</span></h4>}
                 <ul className="lp-list">
                   {items.map((l) => (
                     <li key={l.id}>
@@ -113,6 +123,7 @@ export default function LessonPlan() {
                 </ul>
               </div>
             ))}
+            <Pager page={paged.page} pages={paged.pages} go={goToPage} />
           </section>
         </div>
       )}
@@ -121,7 +132,7 @@ export default function LessonPlan() {
       {open && <Drawer l={open} lessons={lessons} onClose={closeLesson} onGo={(id) => { setOpenId(id); setLessonInUrl(id); }} onSave={save} demo={backend.mode === 'demo'} />}
       {openId && !open && records && <MissingLesson id={openId} onClose={closeLesson} />}
       {adding && <AddLesson lessons={lessons} defaultSection={section || SECTIONS[0].id} onClose={() => setAdding(false)}
-        onAdded={(r) => { setRecords((rs) => [...(rs ?? []), r]); setSection(r.custom!.sectionId); }} />}
+        onAdded={(r) => { setRecords((rs) => [...(rs ?? []), r]); setSection(r.custom!.sectionId); setAt({ view: view(r.custom!.sectionId), page: Infinity }); }} />}
     </div>
   );
 }

@@ -13,7 +13,6 @@ export function Landing() {
   return (
     <>
       <section className="ca-hero">
-        <Network />
         <div className="ca-wrap">
           <h1>Find your place at <span>Remote Army PH.</span></h1>
           <p>Tell our hiring team about your experience, preferred role, and availability.</p>
@@ -37,18 +36,6 @@ export function Landing() {
         </div>
       </section>
     </>
-  );
-}
-
-/** The faint web of lines behind the main website's first heading. */
-function Network() {
-  const p = [[30, 70], [120, 24], [205, 96], [300, 40], [372, 118], [470, 52], [566, 126], [84, 176], [176, 214], [268, 158], [352, 236], [452, 190], [540, 262], [140, 304], [250, 332], [400, 318], [508, 364]];
-  const l = [[0, 1], [1, 2], [2, 3], [3, 4], [4, 5], [5, 6], [0, 7], [7, 8], [8, 9], [9, 2], [9, 4], [9, 10], [10, 11], [11, 4], [11, 6], [11, 12], [8, 13], [13, 14], [14, 10], [14, 15], [15, 12], [15, 16], [16, 12], [1, 9], [5, 11], [7, 13], [10, 15]];
-  return (
-    <svg className="ca-net" viewBox="0 0 600 390" aria-hidden="true">
-      {l.map(([a, b]) => <line key={`${a}-${b}`} x1={p[a][0]} y1={p[a][1]} x2={p[b][0]} y2={p[b][1]} />)}
-      {p.map(([x, y]) => <circle key={`${x}-${y}`} cx={x} cy={y} r="2.4" />)}
-    </svg>
   );
 }
 

@@ -5,6 +5,7 @@ import { play } from './lib/sounds';
 import type { Store } from './lib/types';
 import { resetDemo } from './lib/demoBackend';
 import { fmtLongDay, today } from './lib/time';
+import { rememberPage, takePage } from './lib/afterLogin';
 import Login from './components/Login';
 import Overview from './components/Overview';
 import DepartmentView from './components/DepartmentView';
@@ -58,6 +59,11 @@ export default function App() {
   }, []);
 
   useEffect(() => { reload(); return backend.onAuthChange(reload); }, [reload]);
+  // Signed out on a page's address: remember the page, and open it once signed in.
+  useEffect(() => {
+    if (status === 'signed-out') rememberPage(hash);
+    if (status === 'ready') { const page = takePage(); if (page && !window.location.hash) window.location.hash = page; }
+  }, [status, hash]);
   // Back from Google's permission page: show the result and tidy the address bar.
   useEffect(() => {
     const q = new URLSearchParams(window.location.search);

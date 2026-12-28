@@ -74,6 +74,8 @@ const hire = async (body) => { const r = await call(kern, 'hiring', body); asser
 const dash = await hire({ path: 'dashboard' }); ok(dash.metrics[0].value >= 14 && dash.next, 'the hiring dashboard shows the totals and who is next');
 const found = await hire({ path: 'applicants', query: { search: 'Sample Applicant B' } }); ok(found.total === 1 && found.rows[0].name === 'Sample Applicant B', 'searching finds one applicant');
 const ref = found.rows[0].reference, at = `applicants/${ref}`;
+const { has_password, ...own } = await hire({ path: 'email' }); // these checks use the local test mailbox; your own settings are put back at the end, even after a failure
+try {
 await hire({ path: 'email', method: 'PUT', data: { host: 'mail', port: 1025, encryption: 'none', username: '', from_address: 'support@remotearmyph.com', from_name: 'Remote Army PH Hiring Team', reply_to: '', enabled: true } });
 ok((await hire({ path: 'email' })).enabled, 'email settings save');
 const before = (await hire({ path: at })).status.key, next = before === 'hired' ? 'offer_sent' : 'hired', mark_ = `Checked ${Date.now()}`;
@@ -117,4 +119,6 @@ await hire({ path: `applicants/${reference}`, method: 'DELETE' }); ok((await cal
 const adm = await fetch(`${HIRE}/admin/dashboard`, { redirect: 'manual' }); ok(adm.status === 302 && adm.headers.get('location') === `${HIRE}/admin/login`, 'the hiring workspace asks for a login');
 const teamLogin = await fetch(`${HIRE}/admin/login`, { redirect: 'manual' }); ok(teamLogin.status === 302 && teamLogin.headers.get('location') === `${env.DASHBOARD_URL}/#applications`, 'and that login is the dashboard’s');
 ok((await fetch(`${HIRE}/internal/workspace/dashboard`, { headers: { Authorization: `Bearer ${env.HIRING_API_TOKEN}` } })).status === 404, 'the private connection can’t be reached from outside');
+} finally { await hire({ path: 'email', method: 'PUT', data: own }); }
+const back = await hire({ path: 'email' }); ok(back.host === own.host && back.username === own.username && back.has_password === has_password, 'your own email settings are back as they were');
 console.log(`\nAll ${passed} end-to-end checks passed.`); process.exit(0);

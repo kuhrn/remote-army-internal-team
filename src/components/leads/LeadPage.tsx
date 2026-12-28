@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react';
-import { LEAD_ACTIVITIES, LEAD_STATUSES, leadKey, nextStatus, type Lead, type LeadActivity, type LeadEvent, type LeadLog, type LeadStatus } from '../../lib/leads';
+import { LEAD_ACTIVITIES, LEAD_DONE, LEAD_STATUSES, leadKey, nextStatus, type Lead, type LeadActivity, type LeadEvent, type LeadLog, type LeadStatus } from '../../lib/leads';
 import { useApp } from '../../lib/context';
 import { addDays, fmtDay, fmtWhen, today } from '../../lib/time';
 import { Badge, Empty, Modal, Section } from '../ui';
 import { Loaded } from '../hiring/common';
-import { campaignLink } from '../campaigns/common';
+import { campaignLink, notNowText } from '../campaigns/common';
 import LeadForm from './LeadForm';
 import { FollowUp, LeadBadge, Linked, NoContact, Options, lastList, useLoad } from './common';
 
@@ -17,6 +17,7 @@ export default function LeadPage({ id }: { id: string }) {
   const who = (p: string | null) => (p ? person(p)?.full_name ?? 'Someone' : 'System');
   const again = () => { reload(); camps.reload(); };
   const act = async (fn: () => Promise<unknown>, said: string) => { const ok = await run(fn, said); if (ok) again(); return ok; };
+  const notNow = async () => { if (await run(() => backend.notNow(id), notNowText(data!.lead.name))) again(); };
   const remove = async () => { if (await run(() => backend.deleteLead(id), 'Lead deleted')) window.location.hash = lastList.link; };
 
   return (
@@ -27,7 +28,7 @@ export default function LeadPage({ id }: { id: string }) {
           <div className="row-between">
             <div className="page-head"><h1>{l.name}</h1><p className="muted">{l.company ? `${l.company} · ` : ''}added {fmtWhen(l.created_at)}</p></div>
             <div className="chips"><LeadBadge s={l.status} />{l.do_not_contact && <Badge kind="alert">Do not contact</Badge>}<NoContact l={l} />
-              <button className="btn btn-ghost btn-sm" onClick={() => setOpen('edit')}>Edit</button>{!l.do_not_contact && <button className="btn btn-ghost btn-sm" onClick={() => setOpen('block')}>Do not contact</button>}<button className="btn btn-ghost btn-sm" onClick={() => setOpen('delete')}>Delete</button></div>
+              <button className="btn btn-ghost btn-sm" onClick={() => setOpen('edit')}>Edit</button>{!l.do_not_contact && !LEAD_DONE.includes(l.status) && l.status !== 'New' && <button className="btn btn-ghost btn-sm" title="They answered “not now”: contact them again in a month" onClick={notNow}>Not now</button>}{!l.do_not_contact && <button className="btn btn-ghost btn-sm" onClick={() => setOpen('block')}>Do not contact</button>}<button className="btn btn-ghost btn-sm" onClick={() => setOpen('delete')}>Delete</button></div>
           </div>
           <div className="dept-grid">
             <div className="stack-lg">

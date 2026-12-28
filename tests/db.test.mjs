@@ -29,6 +29,7 @@ await db.exec(readFileSync(new URL('0010_lesson_content.sql', root), 'utf8'));
 await db.exec(readFileSync(new URL('0011_leads.sql', root), 'utf8'));
 await db.exec(readFileSync(new URL('0012_leads_safer_log.sql', root), 'utf8'));
 await db.exec(readFileSync(new URL('0013_campaigns.sql', root), 'utf8'));
+await db.exec(readFileSync(new URL('0014_nurture_results.sql', root), 'utf8'));
 await db.exec(`grant select, insert, update, delete on all tables in schema public to authenticated, anon;`);
 
 const ids = {
@@ -400,7 +401,7 @@ const go = (c, state = 'running') => as('mark', `update campaigns set state = $2
 const todo = async (c) => (await as('mark', `select * from campaign_today() where campaign_id = $1`, [c.id])).rows;
 const place = async (c, l) => q1('mark', `select *, due - today_manila() as days from campaign_leads where campaign_id = $1 and lead_id = $2`, [c.id, l.id]);
 const did = (c, l, n, sent = true) => refused('mark', `select campaign_step($1, $2, $3, $4)`, [c.id, l.id, n, sent]);
-ok((await q1('mark', `select count(*)::int n from lead_templates`)).n === 5 && (await q1('mark', `select footer from campaign_settings`)).footer === '', 'the five approved emails are there, and the footer waits to be filled in');
+ok((await q1('mark', `select count(*)::int n from lead_templates where name not like 'Nurture%'`)).n === 5 && (await q1('mark', `select footer from campaign_settings`)).footer === '', 'the five approved emails are there, and the footer waits to be filled in');
 const c0 = await camp('Plan', [step(1), step(3), step(7), step(14)], 2);
 ok(c0.state === 'draft' && c0.created_by === ids.mark, 'a new campaign is always a draft, with who made it');
 for (const [bad, why] of [[[], 'no steps'], [[step(2)], 'not starting on day 1'], [[step(1), step(1)], 'two steps on a day'], [[{ ...step(1), subject: ' ' }], 'an email without a subject'], [[{ ...step(1), body: '' }], 'an empty message'], [[step(1, 'fax')], 'an unknown way to contact']])
@@ -455,5 +456,54 @@ await as('mark', `delete from campaigns where id = $1`, [other.id]);
 ok((await q1('mark', `select count(*)::int n from leads where id = $1`, [pc.id])).n === 1, 'deleting a campaign keeps its leads');
 const cg = (await db.query(`select action || ' ' || entity || ': ' || summary s from activity_log where entity in ('a campaign', 'a do-not-contact entry') order by id`)).rows.map((r) => r.s);
 ok(['insert a campaign: Plan', 'update a campaign: Plan, 3 leads added', 'update a campaign: Plan, started', 'update a campaign: Plan, ended', 'insert a do-not-contact entry: P d'].every((x) => cg.includes(x)), 'the activity log says what happened');
+
+console.log('Nurture and results (0014)');
+const mails = (n) => Array.from({ length: n }, (_, i) => ({ ...step(1), subject: `N${i + 1}` }));
+const N = {}; for (const n of ['fin', 'skip', 'later', 'reply', 'book', 'win', 'oops', 'extra']) N[n] = await lead('mark', { name: `N ${n}`, email: `${n}@n.example` });
+N.nomail = await lead('mark', { name: 'N nomail', links: 'https://linkedin.com/in/n' });
+const stat = (l, status) => as('mark', `update leads set status = $2 where id = $1`, [l.id, status]);
+const res = async (c, who = 'mark') => { const x = (await q1(who, `select campaign_list() l`)).l.find((y) => y.id === c.id); return [x.contacted, x.sent, x.replied, x.booked, x.clients].join(); };
+const late = (l, days) => db.query(`update campaign_leads set due = public.today_manila(), last_sent_on = last_sent_on - $2::int, started_on = started_on - $2::int where lead_id = $1`, [l.id, days]);
+const old = async (l, days) => { await db.query(`update lead_events set created_at = created_at - make_interval(days => $2) where lead_id = $1`, [l.id, days]); await late(l, days); };
+const f1 = await camp('First', [step(1)], 50); await cadd(f1, [N.fin]); await go(f1); await did(f1, N.fin, 1);
+ok((await place(f1, N.fin)).state === 'done' && (await q1('mark', `select nurture_ready() r`)).r.includes(N.fin.id), 'without a nurture list, a finished lead waits to be picked up');
+const nu = await q1('mark', `insert into campaigns (name, nurture, steps, per_day) values ('Care', true, $1, 2) returning *`, [JSON.stringify(mails(2))]);
+ok(nu.state === 'draft' && nu.steps.map((s) => s.day).join() === '1,31' && /already a nurture/.test(await fails('mark', `insert into campaigns (name, nurture, steps) values ('B', true, $1)`, [JSON.stringify(mails(1))])), 'nurture is one email a month, and there is one list');
+ok(!!(await fails('mark', `insert into campaigns (name, steps) values ('Long', $1)`, [JSON.stringify(Array.from({ length: 11 }, (_, i) => step(i + 1)))])) && !!(await fails('mark', `update campaigns set steps = $2 where id = $1`, [nu.id, JSON.stringify([step(1, 'call')])])), 'nurture holds emails only, and other campaigns still have 10 steps at most');
+const ready = (await q1('mark', `select nurture_ready() r`)).r;
+ok((await cadd(nu, [{ id: N.fin.id }])).added === 1 && (await place(nu, N.fin)).days === 30 && ready.includes(N.fin.id) && !(await q1('mark', `select nurture_ready() r`)).r.includes(N.fin.id), 'they join with the first email a month after the last one');
+await go(nu); await cadd(f1, [N.skip, N.later, N.reply, N.book, N.win, N.oops]);
+await did(f1, N.skip, 1, false); ok(!(await place(nu, N.skip)), 'someone who was never contacted doesn’t move to nurture');
+await did(f1, N.book, 1); const nb = await place(nu, N.book);
+ok(nb.state === 'active' && nb.days === 30 && nb.step === 1 && (await q1('mark', `select next_follow_up - today_manila() n from leads where id = $1`, [N.book.id])).n === 30, 'finishing a campaign without a reply moves the lead to nurture by itself');
+const li = await camp('Li', [step(1, 'linkedin')]); await cadd(li, [N.nomail]); await go(li); await did(li, N.nomail, 1);
+ok((await place(li, N.nomail)).state === 'done' && !(await place(nu, N.nomail)), 'without an email address they just finish');
+const f2 = await camp('Second', [step(1), step(3)], 50); await cadd(f2, [N.extra]); await go(f2); await did(f2, N.extra, 1);
+ok((await q1('mark', `select campaign_not_now($1) r`, [N.extra.id])).r && (await place(f2, N.extra)).reason === 'Not now' && (await place(nu, N.extra)).days === 30 && (await q1('mark', `select status from leads where id = $1`, [N.extra.id])).status === 'Follow-up Needed', '“not now” stops the follow-ups and moves them to nurture');
+ok((await res(f2)) === '1,1,1,0,0', 'and counts as a reply of that campaign');
+await as('mark', `insert into lead_blocks (key, label) values ('later@n.example', 'x')`); ok(/do not contact/.test(await refused('mark', `select campaign_not_now($1)`, [N.later.id])), 'someone marked do not contact stays out of nurture');
+for (const n of ['fin', 'book', 'extra']) await old(N[n], 30);
+ok((await todo(nu)).length === 2, 'nurture shows no more emails a day than its number, also when more are due');
+await did(nu, (await todo(nu))[0] && { id: (await todo(nu))[0].lead_id }, 1); ok((await todo(nu)).length === 1, 'and what was sent today counts');
+for (const l of [N.fin, N.book, N.extra]) if ((await place(nu, l)).step === 1) await did(nu, l, 1);
+ok((await place(nu, N.fin)).days === 30 && (await q1('mark', `select status from leads where id = $1`, [N.extra.id])).status === 'Follow-up Needed', 'the next one comes in a month, and the lead keeps its status');
+await stat(N.book, 'Replied'); await stat(N.book, 'Booked');
+ok((await place(nu, N.book)).reason === 'Replied' && (await res(nu)) === '3,3,1,1,0', 'a reply and a booked call count for the last campaign that contacted them, once per person');
+for (const n of ['fin', 'extra']) { await old(N[n], 30); await did(nu, N[n], 2); }
+ok((await place(nu, N.fin)).state === 'done', 'after the last email they are finished');
+await db.query(`update campaign_leads set last_sent_on = last_sent_on - 40 where lead_id = $1`, [N.extra.id]); await db.query(`update lead_events set created_at = created_at - interval '40 days' where lead_id = $1`, [N.extra.id]);
+await as('mark', `update campaigns set steps = $2 where id = $1`, [nu.id, JSON.stringify(mails(3))]);
+const [pf, pe] = [await place(nu, N.fin), await place(nu, N.extra)];
+ok(pf.state === 'active' && pf.step === 3 && pf.days === 30 && pe.step === 3 && pe.due === null && (await place(nu, N.book)).state === 'stopped', 'adding an email picks up everyone who got the others, a month after their last one');
+ok(/not removed/.test(await fails('mark', `update campaigns set steps = $2 where id = $1`, [nu.id, JSON.stringify(mails(2))])), 'an email can’t be removed once nurture runs');
+for (const n of ['reply', 'win', 'oops']) await did(f1, N[n], 1);
+await as('mark', `insert into lead_events (lead_id, activity, campaign_id) values ($1, 'reply', $2)`, [N.reply.id, nu.id]);
+await stat(N.win, 'Closed'); await stat(N.oops, 'Booked'); await stat(N.oops, 'Contacted - Email');
+ok((await res(f1)) === '5,5,2,0,1', 'a client counts, and a status put back the same day doesn’t; nobody can pick the campaign that gets the credit');
+await as('mark', `delete from lead_events where lead_id = $1 and activity = 'reply'`, [N.reply.id]); ok((await res(f1)) === '5,5,1,0,1', 'removing a reply from the history takes it out of the results');
+await stat(N.fin, 'Closed'); ok((await res(nu)) === '3,5,2,1,1' && (await res(f1)) === '5,5,1,0,1', 'a client won by nurture counts for nurture');
+await go(nu, 'ended'); ok(!(await fails('mark', `insert into campaigns (name, nurture, steps) values ('Care 2', true, $1)`, [JSON.stringify(mails(1))])), 'after one ends, a new nurture list can be made');
+for (const who of ['carol', 'stranger']) ok(!!(await refused(who, `select campaign_not_now($1)`, [N.fin.id])) && !(await q1(who, `select nurture_ready() r`)).r.length, `${who} can’t use nurture`);
+ok(!!(await refused('mark', `select campaign_put(c, array[$1]::uuid[]) from campaigns c limit 1`, [N.fin.id])), 'the inner function isn’t open to anyone');
 
 console.log(`\nAll ${passed} checks passed.`);

@@ -10,3 +10,5 @@
 .camp-filter { width: auto; max-width: 100%; }
 .camp-item .btn, .camp-nowrap { white-space: nowrap; flex-shrink: 0; }
 .table td.camp-who { min-width: 130px; overflow-wrap: break-word; }
+.camp-tabs { max-width: 100%; overflow-x: auto; } .camp-tabs button { white-space: nowrap; flex-shrink: 0; }
+.table .camp-num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }

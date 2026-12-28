@@ -1,4 +1,4 @@
-// The Campaigns pages on the real database (0013_campaigns.sql holds the rules).
+// The Campaigns pages on the real database (0013_campaigns.sql and 0014_nurture_results.sql hold the rules).
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { cleanCampaign, cleanSettings, cleanTemplate, type Added, type Block, type CampaignsApi, type LeftOut } from './campaigns';
 import { chunks, fetchAll } from './fetchAll';
@@ -42,6 +42,8 @@ export function supabaseCampaigns(sb: SupabaseClient): CampaignsApi {
     },
     async takeOutOfCampaign(id, lead) { one(await sb.rpc('campaign_take_out', { p_campaign: id, p_lead: lead })); },
     async campaignStep(i, sent) { one(await sb.rpc('campaign_step', { p_campaign: i.campaign_id, p_lead: i.lead_id, p_step: i.step, p_sent: sent })); },
+    async notNow(lead) { return one(await sb.rpc('campaign_not_now', { p_lead: lead })); },
+    async nurtureReady() { return one(await sb.rpc('nurture_ready')); },
     async leadCampaigns(lead) {
       const rows = one(await sb.from('campaign_leads').select(`campaign_id,${PLACE},campaigns(name,steps)`).eq('lead_id', lead).order('added_at', { ascending: false })) as unknown as
         ({ campaigns: { name: string; steps: unknown[] } } & Omit<Awaited<ReturnType<CampaignsApi['leadCampaigns']>>[number], 'campaign' | 'steps'>)[];

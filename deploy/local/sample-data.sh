@@ -42,7 +42,7 @@ declare plan jsonb; c uuid; who uuid := (select id from profiles where email = '
 begin
   if exists (select 1 from campaigns) or not exists (select 1 from leads where company like '%(DEMO)') then return; end if;
   select jsonb_agg(jsonb_build_object('day', (array[1, 3, 7, 14])[n], 'channel', 'email', 'subject', subject, 'body', body) order by n) into plan
-    from (select row_number() over (order by created_at, id) n, * from lead_templates) t where n <= 4;
+    from (select row_number() over (order by created_at, id) n, * from lead_templates where name not like 'Nurture%') t where n <= 4;
   insert into campaigns (name, steps, state) values ('Free VA trial (DEMO)', plan, 'running') returning id into c;
   insert into campaign_leads (campaign_id, lead_id, step, due, sent, started_on, last_sent_on)
     select c, id, 2 + n % 2, next_follow_up, 1 + n % 2, today_manila() - 6, today_manila() - 3 from (select row_number() over (order by next_follow_up, id) n, * from leads
@@ -55,6 +55,32 @@ begin
     jsonb_build_object('day', 4, 'channel', 'call', 'subject', '', 'body', 'Say hello, ask how {company} handles admin work, and offer the free trial.'), jsonb_set(plan -> 2, '{day}', '8')));
   update campaigns set created_by = who where created_by is null;
   insert into lead_blocks (key, label, reason) select email, name || ' · ' || company, 'Asked to stop (made up)' from leads where company like '%(DEMO)' and status = 'Not Interested' and email is not null order by id limit 1;
+end $$;
+-- A DEMO nurture list and a finished DEMO campaign with results, only while there is no nurture list. The leads themselves don't change.
+do $$
+declare mails jsonb; plan jsonb; care uuid; past uuid; who uuid := (select id from profiles where email = 'mark@remotearmy.test');
+begin
+  if exists (select 1 from campaigns where nurture) or not exists (select 1 from campaigns where name = 'Free VA trial (DEMO)') then return; end if;
+  select jsonb_agg(jsonb_build_object('day', n, 'channel', 'email', 'subject', subject, 'body', body) order by n) into mails
+    from (select row_number() over (order by created_at, id) n, * from lead_templates where name like 'Nurture%') t;
+  if mails is null then return; end if;
+  select steps into plan from campaigns where name = 'Free VA trial (DEMO)' limit 1;
+  insert into campaigns (name, nurture, steps, state) values ('Monthly nurture (DEMO)', true, mails, 'running') returning id into care;
+  insert into campaigns (name, steps, state) values ('Autumn trial (DEMO)', plan, 'ended') returning id into past;
+  -- who got an answer, and who didn't
+  insert into campaign_leads (campaign_id, lead_id, step, state, reason, sent, started_on, last_sent_on)
+    select past, id, least(1 + n, 4), case when status in ('Contacted - Email', 'Follow-up Needed') then 'done' else 'stopped' end, case when status not in ('Contacted - Email', 'Follow-up Needed') then status end,
+      case when status in ('Contacted - Email', 'Follow-up Needed') then 4 else 1 + n % 3 end, today_manila() - 60, today_manila() - 31
+    from (select row_number() over (partition by status order by id)::int n, * from leads l where company like '%(DEMO)' and email is not null and not do_not_contact and not exists (select 1 from campaign_leads m where m.lead_id = l.id)) l
+    where n <= case status when 'Contacted - Email' then 14 when 'Follow-up Needed' then 8 when 'Replied' then 4 when 'Qualified' then 2 when 'Booked' then 3 when 'Closed' then 2 when 'Not Interested' then 3 else 0 end;
+  insert into lead_events (lead_id, activity, from_status, to_status)
+    select l.id, 'status', 'Contacted - Email', l.status from leads l where l.status in ('Replied', 'Qualified', 'Booked', 'Closed')
+      and exists (select 1 from campaign_leads m join campaigns c on c.id = m.campaign_id where m.lead_id = l.id and c.name like '%(DEMO)' and m.sent > 0) and not exists (select 1 from lead_events e where e.lead_id = l.id and e.to_status = l.status);
+  -- most of those without an answer are on the nurture list; a few are left to add by hand
+  insert into campaign_leads (campaign_id, lead_id, step, due, sent, started_on, last_sent_on)
+    select care, lead_id, 1 + (n % 3 = 0)::int, today_manila() + (n - 4), (n % 3 = 0)::int, case when n % 3 = 0 then today_manila() - 30 end, case when n % 3 = 0 then today_manila() - 30 end
+    from (select row_number() over (order by lead_id)::int n, lead_id from campaign_leads where campaign_id = past and state = 'done') d where n <= 17;
+  update campaigns set created_by = who where id = care;
 end $$;
 SQL
 dc exec -T hiring php artisan tinker --execute '

@@ -6,7 +6,7 @@ import { fmtDay, today } from '../../lib/time';
 import { Badge, Empty } from '../ui';
 import { Loaded } from '../hiring/common';
 import { leadLink, useLoad } from '../leads/common';
-import { campaignLink, count } from './common';
+import { campaignLink, count, notNowText } from './common';
 
 const OPENED = 'ra-campaign-opened'; // messages opened in this tab, so "Mark as sent" is still there after a refresh
 const idOf = (i: TodayItem) => `${i.campaign_id}:${i.lead_id}:${i.step}`;
@@ -20,7 +20,7 @@ export default function Today({ campaigns, onChange }: { campaigns: Campaign[]; 
   const me = store.me.full_name;
   useEffect(() => { window.addEventListener('focus', reload); return () => window.removeEventListener('focus', reload); }, [reload]); // back from Gmail: someone else may have done some
   const open = (i: TodayItem) => setOpened((o) => { const next = [...o.filter((x) => x !== idOf(i)), idOf(i)].slice(-300); sessionStorage.setItem(OPENED, JSON.stringify(next)); return next; });
-  const act = async (i: TodayItem, fn: () => Promise<unknown>, said: string) => { setBusy(idOf(i)); await run(fn, said); setBusy(''); reload(); onChange(); };
+  const act = async (i: TodayItem, fn: () => Promise<any>, said: string | ((r: any) => string)) => { setBusy(idOf(i)); await run(fn, said); setBusy(''); reload(); onChange(); };
   const running = campaigns.filter((c) => c.state === 'running'), sent = campaigns.reduce((n, c) => n + c.sent_today, 0);
 
   if (!running.length) return <Empty>{campaigns.length ? <>No campaign is running. <a href={campaignLink({ view: 'campaigns' })}>Open one</a> and press Start.</> : 'No campaigns yet. Make one, add leads to it, and press Start.'}</Empty>;
@@ -38,6 +38,7 @@ export default function Today({ campaigns, onChange }: { campaigns: Campaign[]; 
           {shown.map((i) => (
             <Item key={idOf(i)} i={i} settings={settings} me={me} opened={opened.includes(idOf(i))} busy={busy === idOf(i)} onOpen={() => open(i)}
               onDone={(sent) => act(i, () => backend.campaignStep(i, sent), sent ? `${i.name}: done` : `${i.name}: skipped`)}
+              onNotNow={() => act(i, () => backend.notNow(i.lead_id), notNowText(i.name))}
               onReplied={() => act(i, () => backend.updateLeads([i.lead_id], { status: 'Replied' }), `${i.name} replied. Follow-ups stopped`)}
               onBlock={() => act(i, () => backend.block({ key: leadKey(i), label: i.name + (i.company ? ` · ${i.company}` : ''), reason: null }), `${i.name} won’t be contacted again`)} />
           ))}
@@ -47,11 +48,11 @@ export default function Today({ campaigns, onChange }: { campaigns: Campaign[]; 
   );
 }
 
-function Item({ i, settings, me, opened, busy, onOpen, onDone, onReplied, onBlock }: {
-  i: TodayItem; settings: CampaignSettings; me: string; opened: boolean; busy: boolean; onOpen: () => void; onDone: (sent: boolean) => void; onReplied: () => void; onBlock: () => void;
+function Item({ i, settings, me, opened, busy, onOpen, onDone, onReplied, onNotNow, onBlock }: {
+  i: TodayItem; settings: CampaignSettings; me: string; opened: boolean; busy: boolean; onOpen: () => void; onDone: (sent: boolean) => void; onReplied: () => void; onNotNow: () => void; onBlock: () => void;
 }) {
   const { run } = useApp(), [sure, setSure] = useState(false);
-  const m = message(i, settings, me), profile = profileLink(i.links), late = !!i.due && i.due < today();
+  const m = message(i, settings, me), profile = profileLink(i.links), late = !i.nurture && !!i.due && i.due < today();
   const copy = async () => { if (await run(() => navigator.clipboard.writeText(m.subject ? `${m.subject}\n\n${m.body}` : m.body), 'Copied')) onOpen(); };
   const cls = `btn btn-sm ${opened ? 'btn-ghost' : 'btn-primary'}`, to = { target: '_blank', rel: 'noopener noreferrer', onClick: onOpen };
   return (
@@ -59,7 +60,7 @@ function Item({ i, settings, me, opened, busy, onOpen, onDone, onReplied, onBloc
       <div className="row-between">
         <div className="camp-who"><a href={leadLink({ lead: i.lead_id })}><strong>{i.name}</strong></a>{i.company && <span className="muted small"> · {i.company}</span>}
           <div className="muted small">{i.campaign}{i.channel === 'email' ? ` · ${i.email ?? 'no email any more'}` : i.channel === 'call' ? ` · ${i.phone ?? 'no phone number'}` : profile ? '' : ' · no link'}</div></div>
-        <div className="chips">{late && <Badge kind="alert">{fmtDay(i.due)} · late</Badge>}<Badge kind="olive">{CHANNELS[i.channel].label} · step {i.step} of {i.steps}</Badge></div>
+        <div className="chips">{late && <Badge kind="alert">{fmtDay(i.due)} · late</Badge>}<Badge kind="olive">{i.nurture ? `Nurture · email ${i.step} of ${i.steps}` : `${CHANNELS[i.channel].label} · step ${i.step} of ${i.steps}`}</Badge></div>
       </div>
       <details><summary className="small">{m.subject || 'Read the message'}</summary><p className="pre small camp-text">{m.body}</p></details>
       <div className="row-between">
@@ -73,6 +74,7 @@ function Item({ i, settings, me, opened, busy, onOpen, onDone, onReplied, onBloc
         <div className="chips">
           {sure ? <><span className="small">Never contact {i.name} again?</span><button className="btn btn-ghost btn-xs" onClick={() => setSure(false)}>Cancel</button><button className="btn btn-primary btn-xs" disabled={busy} onClick={onBlock}>Yes, stop</button></> : <>
             <button className="btn btn-ghost btn-xs" disabled={busy} onClick={onReplied}>They replied</button>
+            <button className="btn btn-ghost btn-xs" disabled={busy} title="They answered “not now”: contact them again in a month" onClick={onNotNow}>Not now</button>
             <button className="btn btn-ghost btn-xs" disabled={busy} onClick={() => onDone(false)}>Skip</button>
             <button className="btn btn-ghost btn-xs" disabled={busy} onClick={() => setSure(true)}>Do not contact</button></>}
         </div>

@@ -1,4 +1,4 @@
-// Lead Generation → Campaigns: the shapes and rules. Pages: src/components/campaigns. Database: 0013_campaigns.sql.
+// Lead Generation → Campaigns: the shapes and rules. Pages: src/components/campaigns. Database: 0013_campaigns.sql and 0014_nurture_results.sql.
 // The dashboard sends nothing by itself: a person sends each message and says so here.
 import type { LeadQuery, LeadStatus } from './leads';
 
@@ -8,18 +8,23 @@ export const CAMPAIGN_STATES = { draft: 'Draft', running: 'Running', paused: 'Pa
 export type CampaignState = keyof typeof CAMPAIGN_STATES;
 /** The days of the team's follow-up plan in Notion. */
 export const PLAN_DAYS = [1, 3, 7, 14];
+/** Nurture: one email a month, for leads who didn't reply or said "not now". */
+export const NURTURE_DAYS = 30;
 /** Someone is talking to these leads, or they are finished: no more follow-ups. */
 export const STOP_STATUSES: readonly LeadStatus[] = ['Replied', 'Qualified', 'Booked', 'Closed', 'Not Interested'];
 
 export interface Step { day: number; channel: Channel; subject: string; body: string }
-export interface CampaignFields { name: string; steps: Step[]; per_day: number }
+/** nurture: emails only, a month apart, one list at a time. per_day is then the emails a day in all, not only new leads. */
+export interface CampaignFields { name: string; steps: Step[]; per_day: number; nurture?: boolean }
 export interface Campaign extends CampaignFields {
   id: string; state: CampaignState; created_by: string | null; created_at: string;
   /** Leads that wait for their first step, are in follow-up, finished every step, or stopped. */
   waiting: number; going: number; done: number; stopped: number; sent: number; sent_today: number;
+  /** Results, in people: who got at least one message, and of those who replied, booked a call and became a client. */
+  contacted: number; replied: number; booked: number; clients: number;
 }
 export interface TodayItem {
-  campaign_id: string; campaign: string; step: number; steps: number; channel: Channel; subject: string | null; body: string; due: string | null;
+  campaign_id: string; campaign: string; nurture: boolean; step: number; steps: number; channel: Channel; subject: string | null; body: string; due: string | null;
   lead_id: string; name: string; company: string | null; email: string | null; phone: string | null; links: string | null;
 }
 export interface CampaignLead { lead_id: string; name: string; company: string | null; step: number; due: string | null; state: 'active' | 'done' | 'stopped'; reason: string | null; sent: number; last_sent_on: string | null }
@@ -43,6 +48,10 @@ export interface CampaignsApi {
   takeOutOfCampaign(id: string, lead: string): Promise<void>;
   /** One step is sent, or skipped. */
   campaignStep(i: Pick<TodayItem, 'campaign_id' | 'lead_id' | 'step'>, sent: boolean): Promise<void>;
+  /** They said "not now": follow-ups stop, and they hear from us again in a month. True when they are on the nurture list. */
+  notNow(lead: string): Promise<boolean>;
+  /** Leads that finished a campaign without a reply and were never on the nurture list. */
+  nurtureReady(): Promise<string[]>;
   /** The campaigns a lead is or was in. */
   leadCampaigns(lead: string): Promise<(Omit<CampaignLead, 'name' | 'company' | 'lead_id'> & { campaign_id: string; campaign: string; steps: number })[]>;
   messageTemplates(): Promise<Template[]>;
@@ -83,18 +92,19 @@ export const profileLink = (links: string | null) => { const all = links?.match(
 export function cleanCampaign(c: CampaignFields): CampaignFields {
   const name = c.name.trim();
   if (!name) throw new Error('Give the campaign a name.');
-  if (!Number.isInteger(c.per_day) || c.per_day < 1 || c.per_day > 100) throw new Error('New leads a day must be between 1 and 100.');
+  if (!Number.isInteger(c.per_day) || c.per_day < 1 || c.per_day > 100) throw new Error(`${c.nurture ? 'Emails' : 'New leads'} a day must be between 1 and 100.`);
   if (!c.steps.length) throw new Error('Add at least one step.');
-  if (c.steps.length > 10) throw new Error('A campaign can have 10 steps at most.');
-  const steps = c.steps.map((s, i) => {
-    const at = `Step ${i + 1}`, body = s.body.trim(), subject = s.channel === 'email' ? s.subject.trim() : '', bad = badBlank(subject) || badBlank(body);
-    if (!Number.isInteger(s.day) || s.day > 999 || (i === 0 ? s.day !== 1 : s.day <= c.steps[i - 1].day)) throw new Error(i === 0 ? 'The first step is always day 1.' : `${at}: the day must be after day ${c.steps[i - 1].day}.`);
+  if (c.nurture ? c.steps.length > 24 : c.steps.length > 10) throw new Error(c.nurture ? 'Nurture can have 24 emails at most.' : 'A campaign can have 10 steps at most.');
+  const plan = c.nurture ? c.steps.map((s, i): Step => ({ ...s, day: 1 + NURTURE_DAYS * i, channel: 'email' })) : c.steps;
+  const steps = plan.map((s, i) => {
+    const at = `${c.nurture ? 'Email' : 'Step'} ${i + 1}`, body = s.body.trim(), subject = s.channel === 'email' ? s.subject.trim() : '', bad = badBlank(subject) || badBlank(body);
+    if (!Number.isInteger(s.day) || s.day > 999 || (i === 0 ? s.day !== 1 : s.day <= plan[i - 1].day)) throw new Error(i === 0 ? 'The first step is always day 1.' : `${at}: the day must be after day ${plan[i - 1].day}.`);
     if (s.channel === 'email' && !subject) throw new Error(`${at}: write a subject.`);
     if (!body) throw new Error(`${at}: write the message.`);
     if (bad) throw new Error(`${at}: ${bad} isn’t a blank the dashboard can fill in.`);
     return { day: s.day, channel: s.channel, subject, body };
   });
-  return { name, per_day: c.per_day, steps };
+  return { name, per_day: c.per_day, steps, nurture: !!c.nurture };
 }
 export function cleanTemplate(t: Omit<Template, 'id'>): Omit<Template, 'id'> {
   const out = { name: t.name.trim(), subject: t.subject.trim(), body: t.body.trim() }, bad = badBlank(out.subject) || badBlank(out.body);

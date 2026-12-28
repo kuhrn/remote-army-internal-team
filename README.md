@@ -38,6 +38,7 @@ Open http://localhost:5173. With no Supabase keys set, the app runs in **demo mo
    11. `0011_leads.sql`: Lead Generation → Leads, the lead tracker that replaces the Notion list; two new tables, nothing existing changes.
    12. `0012_leads_safer_log.sql`: replaces two functions of the Leads page, so a page left open can't undo a colleague's change; no data changes.
    13. `0013_campaigns.sql`: Lead Generation → Campaigns; five new tables, and a "do not contact" mark on leads. No existing data changes.
+   14. `0014_nurture_results.sql`: nurture and results on the Campaigns page; two new columns and three message templates. No existing data changes.
 3. Go to **Project Settings → API**. Copy the **Project URL** and the **anon public** key. Never copy the `service_role` key into this repo or the hosting settings.
 
 ### 2. Sign-in settings
@@ -210,12 +211,14 @@ The Academy tab lists members from the Notion database **VA Academy Members**. N
 
 ### 3i. Lead Generation: Campaigns
 
-**Lead Generation → Campaigns** plans follow-ups for leads. It needs migration `0013_campaigns.sql`; there are no secrets and no server program. **The dashboard sends nothing by itself**: it lists who to contact, opens Gmail with the message filled in, and the person marks it as sent.
+**Lead Generation → Campaigns** plans follow-ups for leads. It needs migrations `0013_campaigns.sql` and `0014_nurture_results.sql`; there are no secrets and no server program. **The dashboard sends nothing by itself**: it lists who to contact, opens Gmail with the message filled in, and the person marks it as sent.
 
 - **Today**: follow-ups that are due, then new leads up to the campaign's daily number, high priority first. "Mark as sent" appears only after the message was opened or copied.
 - **Campaigns**: a name, new leads a day, and 1 to 10 steps (email, LinkedIn message or call). A new one starts with days 1, 3, 7 and 14. Leads are added from the Leads page: filter, tick, **Add to campaign…**. After the start, steps can be reworded but not added or removed.
 - Follow-ups stop by themselves when the lead is Replied, Qualified, Booked, Closed or Not Interested, or marked **Do not contact**. A person is in one campaign at a time.
-- **Templates**: the five emails approved for 2026, the footer that goes under every email (fill in the business address and how to opt out before sending real emails) and the Gmail account to send from.
+- **Nurture**: one light email a month for leads who didn't reply or said "not now". There is one list at a time, with up to 24 emails; new ones can be added while it runs. Leads join by themselves a month after they finish a campaign without a reply, with **Not now** (Today, or the lead's page), or from the Leads page. Its number is the most emails a day in all.
+- **Results**: people contacted, messages sent, replies, calls booked and clients for each campaign, from the lead's history. A result counts for the campaign that contacted the lead last; a status put back the same day doesn't count. Opens aren't tracked.
+- **Templates**: the five emails approved for 2026, the starting emails of nurture (their names start with "Nurture"; the two tips are drafts to approve), the footer that goes under every email (fill in the business address and how to opt out before sending real emails) and the Gmail account to send from.
 - **Do not contact** is kept by email, so it still works when a lead is deleted or imported again. The database keeps these rules, not only the page.
 - Same access as Leads. KPIs are still entered by hand.
 

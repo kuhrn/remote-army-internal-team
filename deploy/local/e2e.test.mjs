@@ -107,7 +107,22 @@ try {
   const at = Object.fromEntries(spots.data.map((r) => [r.leads.name.split(' ').pop(), r])); ok(at.one.step === 2 && at.one.state === 'active' && at.two.state === 'stopped' && at.two.reason === 'Do not contact' && !(await mine()).length, 'do not contact stops the other one, and the next email waits for its day');
   const list = (await rpc(kern, 'campaign_list')).find((c) => c.id === made.id); ok(list.going === 1 && list.stopped === 1 && list.sent === 1, 'the campaign’s numbers add up');
   ok((await anon.rpc('campaign_list')).error && (await anon.rpc('campaign_today')).error && !(await anon.from('lead_blocks').select('key')).data?.length && (await mark.from('campaign_leads').insert({ campaign_id: made.id, lead_id: by.three })).error, 'signed out, nothing of it can be read, and the rules can’t be gone around');
-} finally { await mark.from('campaigns').delete().eq('name', cn); await mark.from('lead_blocks').delete().eq('label', cn); await L(kern).delete().like('name', `${cn} %`); }
+  // Nurture and results. There is one nurture list at a time, so this uses the one that is there, or makes one.
+  if (!(await rpc(mark, 'campaign_list')).some((c) => c.nurture && c.state !== 'ended')) assert.ifError((await mark.from('campaigns').insert({ name: `${cn} care`, nurture: true, steps: plan })).error);
+  const care = (await rpc(mark, 'campaign_list')).find((c) => c.nurture && c.state !== 'ended');
+  const { data: solo, error: me3 } = await mark.from('campaigns').insert({ name: `${cn} short`, steps: [plan[0]] }).select().single(); assert.ifError(me3);
+  const { data: ppl, error: me4 } = await L(mark).insert([cl('four'), cl('five'), cl('six')]).select(); assert.ifError(me4);
+  const [four, five, six] = ['four', 'five', 'six'].map((n) => ppl.find((l) => l.name.endsWith(n)).id);
+  await rpc(mark, 'campaign_add', { p_campaign: solo.id, p_leads: [four, five, six] }); assert.ifError((await mark.from('campaigns').update({ state: 'running' }).eq('id', solo.id)).error);
+  for (const l of [four, six]) await rpc(mark, 'campaign_step', { p_campaign: solo.id, p_lead: l, p_step: 1, p_sent: true });
+  const inCare = async (l) => (await mark.from('campaign_leads').select('due,state').eq('campaign_id', care.id).eq('lead_id', l)).data[0];
+  const month = new Date(Date.now() + 30 * 864e5).toLocaleDateString('en-CA', { timeZone: 'Asia/Manila' });
+  ok((await inCare(four))?.due === month && (await rpc(kern, 'campaign_not_now', { p_lead: five })) === true && (await inCare(five))?.due === month, 'finishing without a reply, or “not now”, puts a lead on the nurture list for next month');
+  assert.ifError((await L(mark).update({ status: 'Booked' }).eq('id', six)).error);
+  const out = (await rpc(kern, 'campaign_list')).find((c) => c.id === solo.id);
+  ok(out.contacted === 2 && out.sent === 2 && out.replied === 1 && out.booked === 1 && out.clients === 0 && (await inCare(six)).state === 'stopped', 'a booked call shows up in the results of its campaign and stops nurture');
+  ok((await anon.rpc('campaign_not_now', { p_lead: four })).error && (await anon.rpc('nurture_ready')).error && (await mark.rpc('campaign_put', { c: solo, p_leads: [four] })).error, 'nurture is closed to anyone signed out, and its inner function to everyone');
+} finally { await mark.from('campaigns').delete().like('name', `${cn}%`); await mark.from('lead_blocks').delete().eq('label', cn); await L(kern).delete().like('name', `${cn} %`); }
 
 console.log('Server programs');
 const call = async (sb, fn, body = {}) => { const { data, error } = await sb.functions.invoke(fn, { body }); return { data, status: error?.context?.status ?? 200, msg: error?.context ? (await error.context.json().catch(() => ({}))).error : '' }; };

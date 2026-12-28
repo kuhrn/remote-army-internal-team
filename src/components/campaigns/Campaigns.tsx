@@ -7,6 +7,8 @@ import { useLoad } from '../leads/common';
 import Blocked from './Blocked';
 import CampaignForm from './CampaignForm';
 import CampaignPage from './CampaignPage';
+import Nurture from './Nurture';
+import Results from './Results';
 import Templates from './Templates';
 import Today from './Today';
 import { StateBadge, campaignLink, count, planText, type View } from './common';
@@ -17,7 +19,7 @@ export default function Campaigns() {
   return id ? <CampaignPage key={id} id={id} page={Math.max(1, Number(p.get('page')) || 1)} /> : <Browse view={(VIEWS.find(([v]) => v === p.get('view'))?.[0] ?? '') as View} />;
 }
 
-const VIEWS: [View, string][] = [['', 'Today'], ['campaigns', 'Campaigns'], ['templates', 'Templates'], ['blocked', 'Do not contact']];
+const VIEWS: [View, string][] = [['', 'Today'], ['campaigns', 'Campaigns'], ['nurture', 'Nurture'], ['results', 'Results'], ['templates', 'Templates'], ['blocked', 'Do not contact']];
 
 function Browse({ view }: { view: View }) {
   const { backend } = useApp();
@@ -28,11 +30,11 @@ function Browse({ view }: { view: View }) {
     <Page title="Campaigns" text="Follow-up plans for your leads. The dashboard lists who to contact each day and writes the message; you send it, so nothing goes out by itself.">
       <section className="card glass" aria-label="Campaigns">
         <div className="card-head wrap">
-          <div className="seg" role="group" aria-label="View">{VIEWS.map(([v, t]) => <button key={v} type="button" className={v === view ? 'on' : ''} aria-pressed={v === view} onClick={() => { window.location.hash = campaignLink({ view: v }); }}>{t}</button>)}</div>
+          <div className="seg camp-tabs" role="group" aria-label="View">{VIEWS.map(([v, t]) => <button key={v} type="button" className={v === view ? 'on' : ''} aria-pressed={v === view} onClick={() => { window.location.hash = campaignLink({ view: v }); }}>{t}</button>)}</div>
           <button className="btn btn-primary btn-sm" onClick={() => setAdding(true)}>+ New campaign</button>
         </div>
         {view === 'templates' ? <Templates /> : view === 'blocked' ? <Blocked /> : (
-          <Loaded data={list.data} error={list.error}>{(all) => (view === '' ? <Today campaigns={all} onChange={list.reload} /> : <List all={all} />)}</Loaded>
+          <Loaded data={list.data} error={list.error}>{(all) => (view === '' ? <Today campaigns={all} onChange={list.reload} /> : view === 'nurture' ? <Nurture all={all} onChange={list.reload} /> : view === 'results' ? <Results all={all} /> : <List all={all.filter((c) => !c.nurture)} />)}</Loaded>
         )}
       </section>
       {adding && <CampaignForm onClose={() => setAdding(false)} onSaved={(id) => { window.location.hash = campaignLink({ campaign: id }); }} />}

@@ -141,6 +141,8 @@ class ApplicationFlowTest extends TestCase
             'email' => 'structured@example.com',
             'reference_number' => 'RA-'.now()->year.'-00001',
         ]);
+        // The team is told: the failure shows in the activity log, under no one's name.
+        $this->assertDatabaseHas('activity_logs', ['event' => ActivityEvent::APPLICATION_RECEIPT_FAILED->value, 'actor_user_id' => null, 'subject_id' => Applicant::firstOrFail()->id]);
     }
 
     public function test_reference_numbers_are_unique_and_database_generated(): void
@@ -606,6 +608,23 @@ class ApplicationFlowTest extends TestCase
         $this->post('/form-api/apply', $payload)->assertJsonValidationErrors(['resume', 'internet_speed']);
         $this->assertDatabaseCount('applicants', 0);
         $this->assertSame([], Storage::disk('local')->allFiles());
+    }
+
+    public function test_a_portfolio_must_be_a_document_and_every_upload_is_named_as_its_type(): void
+    {
+        $pdf = "%PDF-1.4\n1 0 obj<</Type/Catalog>>endobj\n%%EOF";
+        foreach ([
+            'a web page' => ['portfolio', UploadedFile::fake()->createWithContent('portfolio.html', '<html><script>alert(1)</script></html>')],
+            'a program' => ['portfolio', UploadedFile::fake()->createWithContent('portfolio.exe', "MZ\x90\x00\x03\x00\x00\x00")],
+            'a PDF named as a web page' => ['portfolio', UploadedFile::fake()->createWithContent('portfolio.html', $pdf)],
+            'a résumé named as a program' => ['resume', UploadedFile::fake()->createWithContent('resume.exe', $pdf)],
+        ] as [$field, $file]) {
+            $this->post('/form-api/apply', [...$this->validPayload(), $field => $file])->assertJsonValidationErrors([$field]);
+        }
+        $this->assertDatabaseCount('applicants', 0);
+        $this->assertSame([], Storage::disk('local')->allFiles());
+        $this->post('/form-api/apply', [...$this->validPayload(), 'portfolio' => UploadedFile::fake()->createWithContent('My Work.PDF', $pdf)])->assertCreated();
+        $this->assertSame('My Work.PDF', Applicant::firstOrFail()->attachments['portfolio']['name']);
     }
 
     public function test_attachments_require_authentication_and_replacement_and_deletion_clean_up_files(): void

@@ -34,6 +34,7 @@ class StoreApplicantRequest extends FormRequest
                 $rules[$field] = array_merge($rules[$field], ['file', 'max:10240']);
                 if (isset($definition['mimes'])) {
                     $rules[$field][] = 'mimes:'.$definition['mimes'];
+                    $rules[$field][] = 'extensions:'.$definition['mimes']; // reviewers download it under its own name
                 }
             } elseif (isset($definition['options'])) {
                 $rules[$field][] = Rule::in(array_keys(config('application.options.'.$definition['options'])));
@@ -80,8 +81,11 @@ class StoreApplicantRequest extends FormRequest
     {
         return [
             'email.unique' => 'An application using this email address has already been submitted.',
-            'resume.mimes' => 'Please upload your résumé as a PDF.',
+            'resume.mimes' => 'Please upload your résumé as a PDF.', 'resume.extensions' => 'Please upload your résumé as a PDF.',
             'internet_speed.mimes' => 'Please upload your speed-test screenshot as a PNG, JPG, WebP, GIF or BMP image.',
+            'internet_speed.extensions' => 'Please upload your speed-test screenshot as a PNG, JPG, WebP, GIF or BMP image.',
+            'portfolio.mimes' => 'Please upload your portfolio as a PDF, PNG, JPG, WebP, GIF, ZIP, Word or PowerPoint file.',
+            'portfolio.extensions' => 'Please upload your portfolio as a PDF, PNG, JPG, WebP, GIF, ZIP, Word or PowerPoint file.',
             '*.max' => 'The :attribute exceeds the allowed size or length.',
             'internet_speed.max' => 'The Internet speed screenshot must be 10 MB or smaller.',
             'resume.max' => 'The résumé must be 10 MB or smaller.',

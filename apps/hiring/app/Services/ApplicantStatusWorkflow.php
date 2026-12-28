@@ -88,7 +88,9 @@ class ApplicantStatusWorkflow
             throw ValidationException::withMessages(['status' => 'The recipient or status has changed. Review the applicant before sending another message.']);
         }
         // Claim this email once, including when a confirmation is double-clicked.
-        $claimed = ApplicantStatusChange::whereKey($change->id)->whereIn('delivery_status', ['pending', 'failed'])
+        $claimed = ApplicantStatusChange::whereKey($change->id)
+            ->where(fn ($q) => $q->whereIn('delivery_status', ['pending', 'failed'])->orWhere(fn ($q) => $q->where('delivery_status', 'sending')
+                ->where('updated_at', '<', now()->subMinutes(ApplicantStatusChange::STUCK_AFTER_MINUTES)))) // cut off mid-send
             ->update(['delivery_status' => 'sending', 'attempts' => DB::raw('attempts + 1'), 'updated_at' => now()]);
         if (! $claimed) {
             return;

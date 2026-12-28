@@ -91,7 +91,7 @@ class WorkspaceController extends Controller
                 'id' => $c->id, 'status' => ['key' => $c->to_status, 'label' => $c->presentation['label'] ?? $this->catalog->label($c->to_status), 'tone' => $c->presentation['tone'] ?? 'gray'],
                 'delivery' => $c->delivery_status, 'recipient' => $c->recipient, 'subject' => $c->subject, 'message' => $c->message,
                 'actor' => $c->actor_name, 'created_at' => $c->created_at?->toIso8601String(), 'sent_at' => $c->sent_at?->toIso8601String(),
-                'attempts' => (int) $c->attempts, 'can_retry' => in_array($c->delivery_status, ['pending', 'failed'], true) && $c->to_status === $a->status && $c->recipient === $a->email,
+                'attempts' => (int) $c->attempts, 'can_retry' => $c->retryable() && $c->to_status === $a->status && $c->recipient === $a->email,
             ]),
             'notes' => $a->notes->map(fn ($n) => ['id' => $n->id, 'note' => $n->note, 'author' => $n->author_name ?? $n->user?->name ?? 'Former user', 'created_at' => $n->created_at?->toIso8601String()]),
             'statuses' => $this->catalog->active()->keys()->map(fn ($key) => $this->badge($key))->values(),

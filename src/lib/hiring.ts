@@ -49,6 +49,9 @@ export const fillSample = (text: string, status: string) => {
   return text.replace(/\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g, (all, k: string) => sample[k] ?? all);
 };
 
+/** What the search box should say once the link changes (Back, a shared link): the link's search, unless the box already says it. */
+export const followLink = (typed: string, inLink: string) => (typed.trim() === inLink ? typed : inLink);
+
 const LINKS = /\[([^\]\r\n]+)\]\((https?:\/\/[^\s<>()"']+)\)/gu;
 const valid = (url: string) => { try { return !!new URL(url); } catch { return false; } };
 /** The links written in a template. */

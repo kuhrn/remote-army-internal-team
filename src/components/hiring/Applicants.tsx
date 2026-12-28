@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { ApplicantList, Choice } from '../../lib/hiring';
+import { followLink, type ApplicantList, type Choice } from '../../lib/hiring';
 import { useApp } from '../../lib/context';
 import { fmtWhen, today } from '../../lib/time';
 import { Empty, Modal } from '../ui';
@@ -22,6 +22,7 @@ function List() {
   const [exporting, setExporting] = useState(false);
   const [busy, setBusy] = useState(false);
   const set = (change: Partial<typeof q>) => { window.location.hash = link('applicants', { ...q, page: '', ...change }); };
+  useEffect(() => setText((t) => followLink(t, q.search)), [q.search]); // Back must not bring the old search back
   // Search once typing pauses.
   useEffect(() => { if (text.trim() === q.search) return; const t = setTimeout(() => set({ search: text.trim() }), 350); return () => clearTimeout(t); });
   const filtered = !!(q.search || q.status || q.position || q.hours);

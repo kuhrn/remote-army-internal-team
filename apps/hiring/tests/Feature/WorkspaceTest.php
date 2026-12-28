@@ -125,6 +125,38 @@ class WorkspaceTest extends TestCase
         Mail::assertSent(ApplicantStatusNotification::class, 1);
     }
 
+    public function test_an_email_cut_off_mid_send_can_be_sent_again_after_ten_minutes(): void
+    {
+        config(['mail.default' => 'log']);
+        Mail::fake();
+        $a = Applicant::factory()->create(['status' => 'reviewing']);
+        $p = $this->call_('GET', "applicants/$a->reference_number/status", ['status' => 'declined'])->json();
+        $this->call_('POST', "applicants/$a->reference_number/status", ['confirmation' => $p['confirmation'], 'confirm_send' => true])->assertOk();
+        $this->enableEmail();
+        $change = \App\Models\ApplicantStatusChange::firstOrFail();
+        $change->forceFill(['delivery_status' => 'sending'])->save(); // the server stopped while this one was going out
+        $retry = fn () => $this->call_('POST', "applicants/$a->reference_number/emails/$change->id/retry", ['confirm_send' => true])->assertOk();
+
+        $this->call_('GET', "applicants/$a->reference_number")->assertJsonPath('changes.0.delivery', 'sending')->assertJsonPath('changes.0.can_retry', false);
+        $retry(); // it may still be going out: nothing is sent twice
+        Mail::assertNothingSent();
+
+        $this->travel(11)->minutes();
+        $this->call_('GET', "applicants/$a->reference_number")->assertJsonPath('changes.0.can_retry', true);
+        $retry()->assertJsonPath('attention', false);
+        $retry();
+        Mail::assertSent(ApplicantStatusNotification::class, 1);
+        $this->assertSame('sent', $change->fresh()->delivery_status);
+    }
+
+    public function test_a_receipt_that_failed_shows_in_activity_under_no_ones_name(): void
+    {
+        $a = Applicant::factory()->create();
+        app(\App\Services\ActivityLogger::class)->log(\App\Enums\ActivityEvent::APPLICATION_RECEIPT_FAILED, null, $a, 'The “application received” email could not be sent. Check Email settings.');
+        $this->call_('GET', 'activity', ['event' => 'applicant.receipt_failed'])->assertOk()->assertJsonPath('total', 1)
+            ->assertJsonPath('rows.0.actor', 'System')->assertJsonPath('rows.0.event', 'Application received email failed')->assertJsonPath('rows.0.target', $a->reference_number);
+    }
+
     public function test_notes_edits_files_export_and_delete(): void
     {
         $a = Applicant::factory()->create(['full_name' => 'Old Name']);

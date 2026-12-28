@@ -106,7 +106,7 @@ export default function Applicant({ reference }: { reference: string }) {
                       <p>{c.recipient}</p>
                       <div className="muted small">{c.actor} · {fmtWhen(c.created_at)}{c.sent_at && ` · sent ${fmtWhen(c.sent_at)}`}</div>
                       <details><summary className="small muted">Read the message</summary><p><strong>{c.subject}</strong></p><EmailPreview design={c} body={c.message} reference={reference} /></details>
-                      {c.delivery === 'sending' && <p className="muted small">Delivery is being processed. If this doesn’t change, check whether the applicant got it before trying again.</p>}
+                      {c.delivery === 'sending' && <p className="muted small">Delivery is being processed. If this doesn’t change within 10 minutes, check whether the applicant got it; you can then send it again.</p>}
                       {c.can_retry && d.can.update && <button className="link small" onClick={() => setRetry(c)}>Review &amp; send again</button>}
                     </div>
                   ))}

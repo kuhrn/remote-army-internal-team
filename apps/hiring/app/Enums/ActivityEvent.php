@@ -15,6 +15,7 @@ enum ActivityEvent: string
     case APPLICANT_UPDATED = 'applicant.updated';
     case APPLICANT_EMAIL_SENT = 'applicant.email_sent';
     case APPLICANT_EMAIL_FAILED = 'applicant.email_failed';
+    case APPLICATION_RECEIPT_FAILED = 'applicant.receipt_failed';
     case EMAIL_SETTINGS_UPDATED = 'email_settings.updated';
     case EMAIL_TEST_SENT = 'email_settings.test_sent';
     case STATUS_SETTINGS_UPDATED = 'status_settings.updated';
@@ -39,6 +40,7 @@ enum ActivityEvent: string
             self::APPLICANT_UPDATED => 'Applicant updated',
             self::APPLICANT_EMAIL_SENT => 'Applicant status email sent',
             self::APPLICANT_EMAIL_FAILED => 'Applicant status email failed',
+            self::APPLICATION_RECEIPT_FAILED => 'Application received email failed',
             self::EMAIL_SETTINGS_UPDATED => 'Email settings updated',
             self::EMAIL_TEST_SENT => 'Test email sent',
             self::STATUS_SETTINGS_UPDATED => 'Status settings updated',

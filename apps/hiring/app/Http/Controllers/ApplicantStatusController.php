@@ -59,7 +59,7 @@ class ApplicantStatusController extends Controller
         $applicant = Applicant::where('reference_number', $referenceNumber)->firstOrFail();
         $this->authorize('update', $applicant);
         abort_unless($change->applicant_id === $applicant->id, 404);
-        abort_unless(in_array($change->delivery_status, ['pending', 'failed'], true), 409);
+        abort_unless($change->retryable(), 409);
         return view('admin.applicants.confirm-status', [
             'applicant' => $applicant, 'status' => $change->to_status,
             'message' => ['subject' => $change->subject, 'message' => $change->message,

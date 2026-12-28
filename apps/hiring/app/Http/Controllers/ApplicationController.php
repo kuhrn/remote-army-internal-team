@@ -2,9 +2,11 @@
 
 namespace App\Http\Controllers;
 
+use App\Enums\ActivityEvent;
 use App\Http\Requests\StoreApplicantRequest;
 use App\Mail\ApplicationReceived;
 use App\Models\Applicant;
+use App\Services\ActivityLogger;
 use App\Services\ApplicantAttachments;
 use App\Services\ApplicantRepository;
 use Illuminate\Database\UniqueConstraintViolationException;
@@ -79,6 +81,9 @@ class ApplicationController extends Controller
                 'reference_number' => $applicant->reference_number,
                 'exception' => get_class($exception),
             ]);
+            // The team sees it too: nobody reads the server log, and the applicant is left without a receipt.
+            rescue(fn () => app(ActivityLogger::class)->log(ActivityEvent::APPLICATION_RECEIPT_FAILED, null, $applicant,
+                'The “application received” email could not be sent. Check Email settings.'));
         }
     }
 }

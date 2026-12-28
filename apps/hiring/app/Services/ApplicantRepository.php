@@ -10,18 +10,9 @@ use Illuminate\Support\Facades\DB;
 
 class ApplicantRepository
 {
-    public const STATUSES = ['reviewing', 'declined', 'interview_scheduled', 'hired', 'offer_sent', 'onboarded'];
-
-    public const STATUS_LABELS = ['reviewing' => 'Under Review', 'declined' => 'Declined', 'interview_scheduled' => 'Interview Scheduled', 'hired' => 'Hired', 'offer_sent' => 'Offer Sent', 'onboarded' => 'Onboarded'];
-
     public function query(): Builder
     {
         return Applicant::query();
-    }
-
-    public function statusLabel(string $status): string
-    {
-        return app(ApplicantStatusCatalog::class)->label($status);
     }
 
     public function create(array $data): Applicant
@@ -41,19 +32,6 @@ class ApplicantRepository
             ->with(['notes.user'])
             ->where('reference_number', $referenceNumber)
             ->first();
-    }
-
-    public function updateStatus(string $referenceNumber, string $status): ?Applicant
-    {
-        $applicant = $this->findByReference($referenceNumber);
-
-        if (! $applicant || ! in_array($status, app(ApplicantStatusCatalog::class)->values(), true)) {
-            return null;
-        }
-
-        $applicant->update(['status' => $status]);
-
-        return $applicant->fresh(['notes.user']);
     }
 
     public function update(Applicant $applicant, array $data): Applicant

@@ -1,7 +1,7 @@
 // Tests the Applications tab's request check (supabase/functions/hiring/request.ts) and its demo mode. Run: node tests/hiring.test.ts
 import assert from 'node:assert/strict';
 import { target, type HiringRequest } from '../supabase/functions/hiring/request.ts';
-import { emailLinks, emailParts, kpiIcon } from '../src/lib/hiring.ts';
+import { emailLinks, emailParts, followLink, kpiIcon } from '../src/lib/hiring.ts';
 import { rememberPage, takePage } from '../src/lib/afterLogin.ts';
 
 let passed = 0;
@@ -27,4 +27,5 @@ ok(true, 'only links from the template become clickable in an email');
 const kpis = ['total', 'reviewing', 'declined', 'interview_scheduled', 'hired', 'offer_sent', 'onboarded'].map(kpiIcon);
 ok(new Set([...kpis, kpiIcon('a_new_stage')]).size === 8 && kpiIcon('a_new_stage') === kpiIcon('another'), 'each total has its own icon, and a stage added later gets the spare one');
 ok(emailParts(words).filter((p) => p.url).length === 2 && emailLinks(words).length === 2 && emailParts('[x](javascript:alert)').length === 1 && !emailParts('[x](javascript:alert)')[0].url, 'the template preview shows its links, web links only');
+ok(followLink('sample', '') === '' && followLink('ana ', 'ana') === 'ana ' && followLink('', 'kern') === 'kern', 'after Back the search box follows the link, and typing is left alone');
 console.log(`\nAll ${passed} Applications checks passed.`);

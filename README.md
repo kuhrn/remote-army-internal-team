@@ -198,11 +198,11 @@ The Academy tab lists members from the Notion database **VA Academy Members**. N
 
 ### 3h. Lead Generation: Leads
 
-**Lead Generation → Leads** keeps the leads in the dashboard instead of Notion. It needs only migration `0011_leads.sql`; there are no secrets or outside services.
+**Lead Generation → Leads** keeps the leads in the dashboard instead of Notion. It needs migration `0011_leads.sql`, and the `leads` server program for the Notion option of Import (`npx supabase functions deploy leads --project-ref <ref>`). There are no secrets to set.
 
 - **List** (search, filters, 50 a page), **Board** (a column per status) and **Follow-ups** (overdue, today, next 7 days). The nine statuses, niches and sources are the ones from the Notion "Lead Generation Tracker".
 - A lead's page shows its details and history. Status changes are written to the history by the database and can't be edited or removed.
-- **Import** reads the CSV that Notion exports (or this page's own export) and shows what it holds before saving. Leads already here (same email, or without one the same name and company) are skipped, never merged. The "Assigned To" column isn't imported.
+- **Import** has two ways in, and shows what it found before saving. **CSV file** (the default) reads what Notion exports, or this page's own export. **Notion key** reads the tracker straight from Notion: the person pastes the key of a read-only internal integration that the tracker is shared with. The key is used for that import only and is never saved. Leads already here (same email, or without one the same name and company) are skipped, never merged. The "Assigned To" column isn't imported.
 - Only Kern and the Lead Generation head can see or change leads. An import or a bulk change is one entry in the activity log.
 - The Lead Generation page and its Targets & KPIs are unchanged; KPIs are still entered by hand.
 
@@ -323,7 +323,7 @@ Suggested support@ conventions (set up in Google, not in this app): secondary ca
 
 ```
 supabase/migrations/      database schema, access rules, cron, seed data
-supabase/functions/       admin-users (invite / deactivate), calendar (Google sync), social (Social Analytics sync), academy (Notion members, enrollees sheet and status), hr (Notion birthdays, client sheet)
+supabase/functions/       admin-users (invite / deactivate), calendar (Google sync), social (Social Analytics sync), academy (Notion members, enrollees sheet and status), hr (Notion birthdays, client sheet), leads (reads the Notion lead tracker for Import)
 src/lib/                  data layer (supabaseBackend.ts, demoBackend.ts), KPI maths, Manila time helpers
 src/components/           Overview, DepartmentView, Kpis, Tasks, Reports, Templates, Settings, Login
 src/styles.css            brand colours and liquid-glass styles

@@ -230,6 +230,8 @@ export interface Backend {
   exportLeads(q: LeadQuery): Promise<Lead[]>;
   /** The keys (see leadKey) of leads that are already here. */
   leadKeysTaken(keys: string[]): Promise<string[]>;
+  /** Every row of the Notion lead tracker, column names first. The key is used for this read only and never saved. */
+  notionLeads(key: string, progress: (read: number) => void): Promise<string[][]>;
   importLeads(rows: LeadImport[], progress: (done: number) => void): Promise<void>;
   /** Academy members from Notion (Kern and the Academy head only), and adding one (written to Notion). */
   academyMembers(): Promise<{ members: AcademyMember[]; topics: string[] }>;

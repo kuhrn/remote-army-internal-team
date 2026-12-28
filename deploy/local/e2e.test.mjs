@@ -76,6 +76,7 @@ ok((await call(mark, 'hiring', { path: 'applicants' })).status === 403, 'a head 
 ok((await call(anon, 'hiring', { path: 'applicants' })).status === 401, 'nor can someone signed out');
 for (const [fn, body] of [['hr', { action: 'clients' }], ['admin-users', { action: 'x' }]]) ok((await call(mark, fn, body)).status === 403, `a head can’t use ${fn}`);
 for (const [fn, body] of [['hr', { action: 'clients' }], ['academy', { action: 'enrollees' }], ['calendar', { action: 'calendars' }]]) { const r = await call(kern, fn, body); ok([400, 502].includes(r.status) && r.msg, `${fn} runs and says it isn’t connected yet`); }
+ok((await call(anon, 'leads', { key: 'x' })).status === 401 && (await call(mark, 'leads', { key: 'x' })).status === 400, 'reading leads from Notion needs a sign-in and a real key');
 const cron = (s) => fetch(`${URL_}/functions/v1/social`, { method: 'POST', headers: { 'x-cron-secret': s }, body: '{"action":"sync_all"}' });
 ok((await cron('wrong')).status === 403 && (await cron(env.CRON_SECRET)).ok, 'timed jobs need the right secret');
 const inv = await call(kern, 'admin-users', { action: 'invite', email: 'new@remotearmy.test', full_name: 'New Person', department_ids: [mkt] });

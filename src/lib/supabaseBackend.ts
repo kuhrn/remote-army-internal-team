@@ -232,6 +232,17 @@ export function createSupabaseBackend(url: string, anonKey: string): Backend {
     async deleteLeadEvent(id) { await must(sb.from('lead_events').delete().eq('id', id)); },
     async exportLeads(q) { return await fetchAll<Lead>((f, t, first) => leadSort(leadFilter(sb.from('leads').select(LEAD_COLS, cnt(first)), q), q).range(f, t)); },
     async leadKeysTaken(keys) { return (await must(sb.rpc('lead_keys_taken', { keys }))) ?? []; },
+    async notionLeads(key, progress) {
+      const rows: string[][] = []; let at: { source?: string; cursor?: string } = {};
+      for (;;) {
+        const { data, error } = await sb.functions.invoke('leads', { body: { key, ...at } });
+        if (error || data?.error) throw new Error(data?.error ?? (await readFnError(error)));
+        if (!rows.length) rows.push(data.columns);
+        rows.push(...data.rows); progress(rows.length - 1);
+        if (!data.next) return rows;
+        at = { source: data.source, cursor: data.next };
+      }
+    },
     async importLeads(rows, progress) {
       let done = 0; // a file that stops halfway can be imported again: the leads already here are skipped
       for (const part of chunks(rows, 500)) { const day = new Date().toISOString(); await must(sb.from('leads').insert(part.map((r) => ({ ...r, created_at: r.created_at ?? day })))); progress(done += part.length); }

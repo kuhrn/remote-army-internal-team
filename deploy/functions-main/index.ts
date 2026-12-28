@@ -1,5 +1,5 @@
 // Starts the right server program for each request (/calendar, /hr, …). Every program checks the caller itself.
-const NAMES = new Set(['academy', 'admin-users', 'calendar', 'hiring', 'hr', 'social']);
+const NAMES = new Set(['academy', 'admin-users', 'calendar', 'hiring', 'hr', 'leads', 'social']);
 
 Deno.serve(async (req: Request) => {
   const name = new URL(req.url).pathname.split('/')[1];

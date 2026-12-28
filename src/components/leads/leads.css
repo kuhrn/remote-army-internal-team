@@ -6,7 +6,9 @@
 .lead-pick { width: 34px; cursor: default; }
 .lead-bulk { min-height: 32px; flex-wrap: wrap; }
 .lead-actions { flex-wrap: wrap; }
-.lead-fields { grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); }
+.form-row.lead-fields { grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); }
+.lead-from { align-self: flex-start; }
+.form-row.lead-key { grid-template-columns: minmax(0, 1fr) auto; }
 .lead-problems { margin: 8px 0 0; padding-left: 18px; max-height: 220px; overflow-y: auto; }
 .lead-board { display: flex; gap: 12px; align-items: flex-start; overflow-x: auto; padding-bottom: 10px; -webkit-overflow-scrolling: touch; }
 .lead-board:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 14px; }

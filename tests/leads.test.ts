@@ -1,7 +1,8 @@
 // Tests the Leads rules (src/lib/leads.ts): filters, statuses, and reading and writing CSV files. All names are made up.
 // Run: node tests/leads.test.ts
 import assert from 'node:assert/strict';
-import { ANY_LEAD, LEAD_STATUSES, cleanLead, compareLeads, leadKey, leadsCsv, matchesLead, nextStatus, readDay, readLeadsCsv, splitRows, textParts, type Lead, type LeadQuery } from '../src/lib/leads.ts';
+import { checkKey, readPage, TRACKER, type Call } from '../supabase/functions/leads/notion.ts';
+import { ANY_LEAD, LEAD_STATUSES, cleanLead, compareLeads, leadKey, leadsCsv, matchesLead, nextStatus, readDay, readLeadRows, readLeadsCsv, splitRows, textParts, type Lead, type LeadQuery } from '../src/lib/leads.ts';
 
 let passed = 0;
 const ok = (c: unknown, msg: string) => { assert.ok(c, msg); passed++; console.log('  ✓', msg); };
@@ -48,5 +49,29 @@ const tricky = lead({ name: '=SUM(A1)', company: 'A, "B"', phone: '+63 900 000 0
 const csv = leadsCsv([tricky], () => 'Mark'), again = readLeadsCsv(csv);
 ok(csv.includes("'=SUM(A1)") && csv.includes(',+63 900 000 0000,') && csv.includes("\"'- first"), 'exported text can’t run as a spreadsheet formula; phone numbers stay readable');
 ok((['name', 'company', 'email', 'phone', 'notes', 'priority', 'status', 'niche', 'source', 'next_follow_up', 'created_at'] as const).every((k) => again.rows[0][k] === tricky[k]) && !again.problems.length, 'an exported file goes back in unchanged');
+
+console.log('Notion key');
+const rich = (s: string, href: string | null = null) => ({ type: 'rich_text', rich_text: [{ plain_text: s, href }] });
+const row = (name: string, more: object = {}) => ({ object: 'page', id: name, created_time: '2026-11-30T16:05:00.000Z', properties: { 'Lead Name': { type: 'title', title: [{ plain_text: name }] }, ...more } });
+const list = (n: string, title: string) => ({ object: 'data_source', id: n.repeat(32), title: [{ plain_text: title }], properties: { 'Lead Name': {} } });
+const asked: [string, any][] = [];
+const notion = (lists: object[], status = 200): Call => async (path, body: any) => {
+  asked.push([path, body]);
+  if (status !== 200) return { status, data: { message: 'from Notion' } };
+  if (path === '/search') return { status, data: { results: [...lists, { object: 'data_source', id: 'x', title: [{ plain_text: TRACKER }], properties: { Name: {} } }] } };
+  if (body.start_cursor) return { status, data: { results: [row('Cy Fox')], has_more: false, next_cursor: null } };
+  return { status, data: { has_more: true, next_cursor: 'c'.repeat(32), results: [{ ...row('Old'), in_trash: true }, row('Ben Ray', {
+    Company: rich('Ray Law', 'https://ray.example/'), Email: { type: 'email', email: 'BEN@ray.example' }, Phone: { type: 'phone_number', phone_number: '+1 555 0100' }, Status: { type: 'status', status: { name: 'Contacted - Email' } }, Niche: { type: 'select', select: { name: 'Legal' } },
+    'Next Follow-up': { type: 'date', date: { start: '2027-01-05' } }, Links: rich('LinkedIn', 'https://in.example/ben'), Notes: rich('Met https://x.example', 'https://x.example'), 'Assigned To': { type: 'people', people: [{ name: 'Someone' }] }, Priority: { type: 'select', select: null } })] } };
+};
+const why = async (f: () => Promise<unknown> | unknown) => { try { await f(); return ''; } catch (e) { return (e as Error).message; } };
+const p1 = await readPage(notion([list('b', 'Old list'), list('a', TRACKER)]), {}), p2 = await readPage(notion([]), { source: p1.source, cursor: p1.next });
+ok(p1.source === 'a'.repeat(32) && p1.rows.length === 1 && p2.rows.length === 1 && p2.next === null && asked.map((a) => a[0].split('/')[1]).join() === 'search,data_sources,data_sources', 'the tracker is found by name, then read page by page, without deleted leads');
+const got = readLeadRows([p1.columns, ...p1.rows, ...p2.rows]), n = got.rows[0];
+ok(n.name === 'Ben Ray' && n.company === 'Ray Law' && n.email === 'ben@ray.example' && n.phone === '+1 555 0100' && n.status === 'Contacted - Email' && n.niche === 'Legal' && n.next_follow_up === '2027-01-05' && n.created_at === '2026-11-30T16:05:00.000Z', 'every kind of Notion field is read');
+ok(n.links === 'LinkedIn https://in.example/ben\nhttps://ray.example/' && n.notes === 'Met https://x.example' && !got.problems.length && got.ignored.join() === 'Assigned To', 'linked words keep their address, and what isn’t imported is said');
+ok(/Connections/.test(await why(() => readPage(notion([]), {}))) && /2 lead lists/.test(await why(() => readPage(notion([list('b', 'One'), list('c', 'Two')]), {}))), 'a tracker that isn’t shared, or more than one, is explained');
+ok(/didn’t accept/.test(await why(() => readPage(notion([], 401), {}))) && /busy/.test(await why(() => readPage(notion([], 429), {}))) && /Connections/.test(await why(() => readPage(notion([], 404), { source: p1.source }))), 'so are a wrong key and a busy Notion');
+ok(checkKey(` ntn_${'a1'.repeat(20)} `).startsWith('ntn_') && !(await why(() => checkKey('hunter2'))).includes('hunter2') && !!(await why(() => checkKey('ntn_abc\r\nX: y'))), 'something that can’t be a key never leaves the server, and isn’t repeated');
 
 console.log(`\nAll ${passed} checks passed.`);

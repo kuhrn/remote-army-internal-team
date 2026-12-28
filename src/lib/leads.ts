@@ -130,9 +130,10 @@ function readMoment(s: string): string | null {
 const plain = (s: string) => s.replace(/<\/?b>|\*\*/g, '').replace(/\[([^\]]*)\]\(https?:\/\/[^)]*\)/g, '$1');
 
 export interface LeadFile { rows: LeadImport[]; problems: string[]; ignored: string[]; repeated: number }
-/** Reads a Notion (or dashboard) CSV. A value that can't be used never drops the lead silently: it's in `problems`. */
-export function readLeadsCsv(text: string): LeadFile {
-  const [head, ...body] = splitRows(text.replace(/^\uFEFF/, ''));
+/** Reads a Notion (or dashboard) CSV. */
+export const readLeadsCsv = (text: string): LeadFile => readLeadRows(splitRows(text.replace(/^\uFEFF/, '')));
+/** Reads rows of text, column names first. A value that can't be used never drops the lead silently: it's in `problems`. */
+export function readLeadRows([head, ...body]: string[][]): LeadFile {
   const names = (head ?? []).map((h) => h.trim());
   const fields = names.map((h) => COLUMNS.find(([c]) => c.toLowerCase() === h.toLowerCase())?.[1] ?? ALSO[h.toLowerCase()]);
   if (!fields.includes('name')) throw new Error('No “Lead Name” column found. Use the CSV exported from the Notion lead tracker, or from this page.');

@@ -792,6 +792,7 @@ export function createDemoBackend(): Backend {
     async deleteLeadEvent(id) { const t = leadsDb(); saveLeads({ ...t, events: t.events.filter((e) => e.id !== id || e.activity === 'status' || (e.user_id !== userId && !isAdmin())) }, 'delete', [], ''); },
     async exportLeads(q) { return leadsDb().leads.filter(leadMatch(q)).sort(compareLeads(q.sort)); },
     async leadKeysTaken(keys) { const have = new Set(leadsDb().leads.map(leadKey)); return keys.filter((k) => have.has(k)); },
+    async notionLeads() { throw new Error('Demo mode isn’t connected to Notion. Use a CSV file.'); },
     async importLeads(rows, progress) { const t = leadsDb(), add = rows.map((r) => ({ ...newLead(r), created_at: r.created_at ?? now() })); t.leads.push(...add); saveLeads(t, 'insert', add, add.length === 1 ? leadName(add[0]) : `${add.length} leads`); progress(add.length); },
     async lessonPlan() {
       const d = db.departments.find((x) => x.slug === 'academy-coaching');

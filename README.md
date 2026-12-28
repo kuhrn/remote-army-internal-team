@@ -35,6 +35,7 @@ Open http://localhost:5173. With no Supabase keys set, the app runs in **demo mo
    8. `0008_social_analytics.sql`: Social Analytics on the Marketing tab.
    9. `0009_lesson_plan.sql`: the VA Academy Lesson Plan (Academy → Lesson Plan); one new table, nothing existing changes.
    10. `0010_lesson_content.sql`: lets every lesson in the Lesson Plan be edited on the page (adds one column).
+   11. `0011_leads.sql`: Lead Generation → Leads, the lead tracker that replaces the Notion list; two new tables, nothing existing changes.
 3. Go to **Project Settings → API**. Copy the **Project URL** and the **anon public** key. Never copy the `service_role` key into this repo or the hosting settings.
 
 ### 2. Sign-in settings
@@ -195,6 +196,16 @@ The Academy tab lists members from the Notion database **VA Academy Members**. N
    ```
    Optional: `EMPLOYEES_RANGE='Tab name'!A1:Z` if the employees aren't on the first tab.
 
+### 3h. Lead Generation: Leads
+
+**Lead Generation → Leads** keeps the leads in the dashboard instead of Notion. It needs only migration `0011_leads.sql`; there are no secrets or outside services.
+
+- **List** (search, filters, 50 a page), **Board** (a column per status) and **Follow-ups** (overdue, today, next 7 days). The nine statuses, niches and sources are the ones from the Notion "Lead Generation Tracker".
+- A lead's page shows its details and history. Status changes are written to the history by the database and can't be edited or removed.
+- **Import** reads the CSV that Notion exports (or this page's own export) and shows what it holds before saving. Leads already here (same email, or without one the same name and company) are skipped, never merged. The "Assigned To" column isn't imported.
+- Only Kern and the Lead Generation head can see or change leads. An import or a bulk change is one entry in the activity log.
+- The Lead Generation page and its Targets & KPIs are unchanged; KPIs are still entered by hand.
+
 ### 4. Make Kern the admin
 
 1. In Supabase go to **Authentication → Users → Invite user** and enter Kern's email. Click the link in the email.
@@ -320,5 +331,6 @@ tests/db.test.mjs         database access and trigger tests
 tests/*-sync.test.ts      calendar and social sync tests with fake APIs
 tests/academy.test.ts     Academy members (Notion) and enrollees (Google Sheet) tests
 tests/lesson-plan.test.ts VA Academy Lesson Plan data and logic tests
+tests/leads.test.ts       Leads filters, statuses and CSV import/export tests
 tests/hr.test.ts          Human Resource birthdays (Notion) and client directory (Google Sheet) tests
 ```

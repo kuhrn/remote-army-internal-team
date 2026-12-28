@@ -1,4 +1,5 @@
 import type { CustomLesson, LessonPatch, LessonRecord } from './lessonPlan';
+import type { Lead, LeadCounts, LeadEvent, LeadFields, LeadImport, LeadList, LeadLog, LeadQuery } from './leads';
 import type { Birthday, BirthdayInput } from '../../supabase/functions/hr/birthdays';
 import type { ClientSheet } from '../../supabase/functions/hr/clientFields';
 export type { Birthday, BirthdayInput, ClientSheet };
@@ -214,6 +215,22 @@ export interface Backend {
   socialConnect(platform: SocialPlatform, returnTo: string): Promise<string | null>;
   socialDisconnect(platform: SocialPlatform): Promise<void>;
   updateSocialAccount(id: string, patch: Partial<Pick<SocialAccount, 'handle' | 'display_name'>>): Promise<void>;
+  /** Lead Generation → Leads (Kern and the Lead Generation head only). `size` rows a page. */
+  leads(q: LeadQuery, page: number, size?: number): Promise<LeadList>;
+  leadCounts(): Promise<LeadCounts>;
+  lead(id: string): Promise<{ lead: Lead; events: LeadEvent[] } | null>;
+  leadWithEmail(email: string): Promise<Lead | null>;
+  addLead(l: LeadFields): Promise<Lead>;
+  /** Changes the leads with these ids, or every lead that matches a filter. Returns how many. */
+  updateLeads(which: string[] | LeadQuery, patch: Partial<LeadFields>): Promise<number>;
+  deleteLead(id: string): Promise<void>;
+  logLead(id: string, entry: LeadLog): Promise<void>;
+  deleteLeadEvent(id: string): Promise<void>;
+  /** Every lead that matches, for the CSV. */
+  exportLeads(q: LeadQuery): Promise<Lead[]>;
+  /** The keys (see leadKey) of leads that are already here. */
+  leadKeysTaken(keys: string[]): Promise<string[]>;
+  importLeads(rows: LeadImport[], progress: (done: number) => void): Promise<void>;
   /** Academy members from Notion (Kern and the Academy head only), and adding one (written to Notion). */
   academyMembers(): Promise<{ members: AcademyMember[]; topics: string[] }>;
   addAcademyMember(m: AcademyMemberInput): Promise<AcademyMember>;

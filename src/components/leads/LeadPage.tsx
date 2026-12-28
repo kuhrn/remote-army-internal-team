@@ -1,0 +1,100 @@
+import { useState } from 'react';
+import { LEAD_ACTIVITIES, LEAD_STATUSES, nextStatus, type Lead, type LeadActivity, type LeadEvent, type LeadStatus } from '../../lib/leads';
+import { useApp } from '../../lib/context';
+import { addDays, fmtDay, fmtWhen, today } from '../../lib/time';
+import { Badge, Empty, Modal, Section } from '../ui';
+import { Loaded } from '../hiring/common';
+import LeadForm from './LeadForm';
+import { FollowUp, LeadBadge, Linked, NoContact, Options, lastList, useLoad } from './common';
+
+/** One lead: details, what happened so far, and logging what's next. */
+export default function LeadPage({ id }: { id: string }) {
+  const { backend, run, person, isAdmin, store } = useApp();
+  const { data, error, reload } = useLoad(id, async () => { const d = await backend.lead(id); if (!d) throw new Error('This lead isn’t here. It may have been deleted.'); return d; });
+  const [open, setOpen] = useState<'edit' | 'delete' | null>(null);
+  const who = (p: string | null) => (p ? person(p)?.full_name ?? 'Someone' : 'System');
+  const act = async (fn: () => Promise<unknown>, said: string) => { const ok = await run(fn, said); if (ok) reload(); return ok; };
+  const remove = async () => { if (await run(() => backend.deleteLead(id), 'Lead deleted')) window.location.hash = lastList.link; };
+
+  return (
+    <div className="stack-lg">
+      <p><a href={lastList.link}>‹ All leads</a></p>
+      <Loaded data={data} error={error}>{({ lead: l, events }) => (
+        <>
+          <div className="row-between">
+            <div className="page-head"><h1>{l.name}</h1><p className="muted">{l.company ? `${l.company} · ` : ''}added {fmtWhen(l.created_at)}</p></div>
+            <div className="chips"><LeadBadge s={l.status} /><NoContact l={l} />
+              <button className="btn btn-ghost btn-sm" onClick={() => setOpen('edit')}>Edit</button><button className="btn btn-ghost btn-sm" onClick={() => setOpen('delete')}>Delete</button></div>
+          </div>
+          <div className="dept-grid">
+            <div className="stack-lg">
+              <Log key={`${l.status}${l.next_follow_up}${events.length}`} l={l} onSave={(e) => act(() => backend.logLead(l.id, e), 'Saved to the history')} />
+              <Section title="History">
+                <div className="stack">
+                  {events.length === 0 && <Empty>Nothing logged yet.</Empty>}
+                  {events.map((e) => (
+                    <div key={e.id} className="report">
+                      <div className="chips"><Badge kind={e.activity === 'status' ? 'muted' : 'olive'}>{e.activity === 'status' ? 'Status changed' : LEAD_ACTIVITIES[e.activity].label}</Badge>
+                        {e.activity === 'status' && <span className="small">{e.from_status} → <strong>{e.to_status}</strong></span>}</div>
+                      {e.body && <p className="pre"><Linked text={e.body} /></p>}
+                      <div className="muted small">{who(e.user_id)} · {fmtWhen(e.created_at)}
+                        {canRemove(e, store.me.id, isAdmin) && <> · <button className="link small" onClick={() => act(() => backend.deleteLeadEvent(e.id), 'Removed from the history')}>Remove</button></>}</div>
+                    </div>
+                  ))}
+                  <p className="muted small">Added by {who(l.created_by)} · {fmtWhen(l.created_at)}</p>
+                </div>
+              </Section>
+            </div>
+            <Section title="Details">
+              <div className="stack">
+                {([
+                  ['Email', l.email && <a href={`mailto:${encodeURIComponent(l.email)}`}>{l.email}</a>], ['Phone', l.phone && <a href={`tel:${l.phone.replace(/[^\d+]/g, '')}`}>{l.phone}</a>], ['Country', l.country], ['Niche', l.niche], ['Lead source', l.source],
+                  ['Priority', l.priority], ['Assigned to', l.owner && who(l.owner)], ['First contact', l.first_contact && fmtDay(l.first_contact)], ['Next follow-up', l.next_follow_up && <FollowUp l={l} />],
+                ] as const).map(([k, v]) => <div key={k} className="row-between small"><span className="muted">{k}</span><strong className="lead-value">{v || '—'}</strong></div>)}
+                <div className="report"><h5>Links</h5><p className="pre lead-value">{l.links ? <Linked text={l.links} /> : <span className="muted">None</span>}</p></div>
+                <div className="report"><h5>Notes</h5><p className="pre lead-value">{l.notes ? <Linked text={l.notes} /> : <span className="muted">None</span>}</p></div>
+              </div>
+            </Section>
+          </div>
+          {open === 'edit' && <LeadForm lead={l} onClose={() => setOpen(null)} onSaved={() => { setOpen(null); reload(); }} />}
+          {open === 'delete' && (
+            <Modal title="Delete this lead?" onClose={() => setOpen(null)}>
+              <div className="stack"><p><strong>{l.name}</strong>{l.company && ` · ${l.company}`}</p><p>This permanently deletes the lead and its history. It can’t be undone. To keep the record, set the status to Not Interested instead.</p>
+                <div className="row-end"><button className="btn btn-ghost" onClick={() => setOpen(null)}>Cancel</button><button className="btn btn-primary" onClick={remove}>Delete lead</button></div></div>
+            </Modal>
+          )}
+        </>
+      )}</Loaded>
+    </div>
+  );
+}
+
+const canRemove = (e: LeadEvent, me: string, admin: boolean) => e.activity !== 'status' && (admin || e.user_id === me);
+
+function Log({ l, onSave }: { l: Lead; onSave: (e: { activity: LeadActivity; body: string; status: LeadStatus; next_follow_up: string | null }) => Promise<boolean> }) {
+  const [activity, setActivity] = useState<LeadActivity>('email');
+  const [body, setBody] = useState('');
+  const [picked, setPicked] = useState<LeadStatus | null>(null);
+  const [due, setDue] = useState(l.next_follow_up ?? '');
+  const [busy, setBusy] = useState(false);
+  const status = picked ?? nextStatus(l.status, activity);
+  return (
+    <Section title="Log what happened">
+      <form className="stack" onSubmit={async (e) => { e.preventDefault(); setBusy(true); await onSave({ activity, body, status, next_follow_up: due || null }); setBusy(false); }}>
+        <div className="status-counts" role="group" aria-label="What happened">
+          {(Object.keys(LEAD_ACTIVITIES) as LeadActivity[]).map((a) => <button key={a} type="button" className={`status-pill ${a === activity ? 'on' : ''}`} aria-pressed={a === activity} onClick={() => setActivity(a)}>{LEAD_ACTIVITIES[a].label}</button>)}
+        </div>
+        <textarea aria-label="Details" rows={3} maxLength={4000} required={activity === 'note'} placeholder={activity === 'note' ? 'Write a note…' : 'What was said? (optional)'} value={body} onChange={(e) => setBody(e.target.value)} />
+        <div className="form-row">
+          <label>Status after this<select value={status} onChange={(e) => setPicked(e.target.value as LeadStatus)}><Options list={LEAD_STATUSES} /></select></label>
+          <label>Next follow-up<input type="date" value={due} onChange={(e) => setDue(e.target.value)} /></label>
+        </div>
+        <div className="row-between">
+          <div className="chips">{([['In 3 days', 3], ['In 1 week', 7], ['In 2 weeks', 14]] as const).map(([t, n]) => <button key={n} type="button" className="btn btn-ghost btn-xs" onClick={() => setDue(addDays(today(), n))}>{t}</button>)}
+            {due && <button type="button" className="btn btn-ghost btn-xs" onClick={() => setDue('')}>No follow-up</button>}</div>
+          <button className="btn btn-primary btn-sm" disabled={busy}>{busy ? 'Saving…' : 'Save'}</button>
+        </div>
+      </form>
+    </Section>
+  );
+}

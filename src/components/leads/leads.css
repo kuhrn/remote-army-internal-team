@@ -1,0 +1,17 @@
+/* Lead Generation → Leads. The rest comes from styles.css (tables, pills, cards). */
+.lead-name { min-width: 150px; max-width: 280px; overflow-wrap: anywhere; }
+.lead-contact { min-width: 205px; }
+.lead-value { min-width: 0; overflow-wrap: anywhere; }
+.row-between > .lead-value { text-align: right; }
+.lead-pick { width: 34px; cursor: default; }
+.lead-bulk { min-height: 32px; flex-wrap: wrap; }
+.lead-actions { flex-wrap: wrap; }
+.lead-fields { grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); }
+.lead-problems { margin: 8px 0 0; padding-left: 18px; max-height: 220px; overflow-y: auto; }
+.lead-board { display: flex; gap: 12px; align-items: flex-start; overflow-x: auto; padding-bottom: 10px; -webkit-overflow-scrolling: touch; }
+.lead-board:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 14px; }
+.lead-col { flex: 0 0 230px; display: flex; flex-direction: column; gap: 8px; padding: 10px; border-radius: 14px; background: rgba(var(--line), .04); }
+.lead-col.is-over { background: rgba(var(--olive-rgb), .12); box-shadow: inset 0 0 0 1px rgba(var(--olive-rgb), .35); }
+.lead-card { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 10px; border-radius: 12px; background: rgba(var(--hl), .55); box-shadow: 0 1px 3px rgba(var(--shade), .08); cursor: grab; overflow-wrap: anywhere; }
+.lead-card a { color: var(--ink); text-decoration: none; } .lead-card a:hover { text-decoration: underline; }
+.lead-card select { margin-top: 4px; padding: 4px 8px; font-size: 12px; }

@@ -1,10 +1,26 @@
 import { validatePatch } from './lessonPlan';
 
+const LEAD_COLS = 'id,name,company,email,phone,links,country,niche,source,priority,status,notes,first_contact,next_follow_up,owner,created_by,created_at,updated_at';
+/** The page's filters as a database query. Demo mode does the same in leads.ts (matchesLead). */
+function leadFilter(r: any, q: LeadQuery) {
+  if (q.search) r = r.ilike('search', `%${q.search.replace(/[\\%_]/g, '\\$&')}%`);
+  for (const k of ['status', 'niche', 'source', 'priority'] as const) if (q[k]) r = r.eq(k, q[k]);
+  if (q.owner) r = q.owner === 'none' ? r.is('owner', null) : r.eq('owner', q.owner);
+  if (q.missing) r = r.is('email', null).is('phone', null).is('links', null);
+  if (q.due) {
+    r = r.not('status', 'in', `(${LEAD_DONE.map((s) => `"${s}"`).join()})`);
+    r = q.due === 'overdue' ? r.lt('next_follow_up', today()) : q.due === 'today' ? r.eq('next_follow_up', today()) : r.gt('next_follow_up', today()).lte('next_follow_up', addDays(today(), 7));
+  }
+  return r;
+}
+const leadSort = (r: any, q: LeadQuery) => (q.sort === 'name' ? r.order('name') : q.sort === 'oldest' ? r.order('created_at') : q.sort === 'follow-up' ? r.order('next_follow_up', { nullsFirst: false }) : r.order('created_at', { ascending: false })).order('id');
+
 const LESSON_COLS = 'lesson_id,status,owner,notes,asset_url,custom,content,updated_at';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import type { Backend, SocialData, Store } from './types';
 import { addDays, today } from './time';
 import { chunks, fetchAll } from './fetchAll';
+import { LEADS_PER_PAGE, LEAD_DONE, cleanLead, type Lead, type LeadList, type LeadQuery } from './leads';
 
 const HISTORY_DAYS = 180; // how far back the dashboard loads completed tasks, actuals and reports
 const SOCIAL_DAYS = 400;  // Social Analytics history (a year plus the previous period for comparisons)
@@ -186,6 +202,39 @@ export function createSupabaseBackend(url: string, anonKey: string): Backend {
       const { data, error } = await sb.from('academy_lessons').insert({ lesson_id, custom }).select(LESSON_COLS).single();
       if (error) throw new Error(error.code === '23505' ? `${lesson_id} was just taken. Try again.` : error.message);
       return data;
+    },
+    async leads(q, page, size = LEADS_PER_PAGE): Promise<LeadList> {
+      const { data, error, count } = await leadSort(leadFilter(sb.from('leads').select(LEAD_COLS, { count: 'exact' }), q), q).range((page - 1) * size, page * size - 1);
+      if (error?.code === 'PGRST103' && page > 1) return this.leads(q, 1, size); // past the end: the list got shorter
+      if (error) throw new Error(error.message);
+      return { rows: data as Lead[], total: count ?? 0, page, pages: Math.max(1, Math.ceil((count ?? 0) / size)) };
+    },
+    async leadCounts() { return await must(sb.rpc('lead_counts')); },
+    async lead(id) {
+      if (!/^[0-9a-f-]{36}$/i.test(id)) return null; // a mistyped link
+      const [lead, events] = await Promise.all([
+        must(sb.from('leads').select(LEAD_COLS).eq('id', id).maybeSingle()),
+        must(sb.from('lead_events').select('*').eq('lead_id', id).order('created_at', { ascending: false }).limit(500)),
+      ]);
+      return lead ? { lead: lead as unknown as Lead, events: events ?? [] } : null;
+    },
+    async leadWithEmail(email) { return (await must(sb.from('leads').select(LEAD_COLS).eq('email', email.trim().toLowerCase()).limit(1).maybeSingle())) as unknown as Lead | null; },
+    async addLead(l) { return (await must(sb.from('leads').insert(cleanLead(l)).select(LEAD_COLS).single())) as unknown as Lead; },
+    async updateLeads(which, patch) {
+      const change = sb.from('leads').update(cleanLead(patch), { count: 'exact' });
+      const { error, count } = await (Array.isArray(which) ? change.in('id', which) : leadFilter(change.not('id', 'is', null), which)); // the database refuses a change without a filter
+      if (error) throw new Error(error.message);
+      if (!count) throw new Error('Nothing was changed. The lead may have been deleted.');
+      return count;
+    },
+    async deleteLead(id) { await must(sb.from('leads').delete().eq('id', id)); },
+    async logLead(id, e) { await must(sb.rpc('lead_log', { p_lead: id, p_activity: e.activity, p_body: e.body, p_status: e.status, p_follow_up: e.next_follow_up || null })); },
+    async deleteLeadEvent(id) { await must(sb.from('lead_events').delete().eq('id', id)); },
+    async exportLeads(q) { return await fetchAll<Lead>((f, t, first) => leadSort(leadFilter(sb.from('leads').select(LEAD_COLS, cnt(first)), q), q).range(f, t)); },
+    async leadKeysTaken(keys) { return (await must(sb.rpc('lead_keys_taken', { keys }))) ?? []; },
+    async importLeads(rows, progress) {
+      let done = 0; // a file that stops halfway can be imported again: the leads already here are skipped
+      for (const part of chunks(rows, 500)) { const day = new Date().toISOString(); await must(sb.from('leads').insert(part.map((r) => ({ ...r, created_at: r.created_at ?? day })))); progress(done += part.length); }
     },
     async hiring(body) {
       const { data, error } = await sb.functions.invoke('hiring', { body: body as FormData });

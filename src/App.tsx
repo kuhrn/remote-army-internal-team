@@ -13,6 +13,7 @@ import Settings from './components/Settings';
 import AcademyMembers from './components/AcademyMembers';
 import Enrollees from './components/Enrollees';
 import LessonPlan from './components/LessonPlan';
+import Leads from './components/leads/Leads';
 import Birthdays from './components/Birthdays';
 import HiringOverview from './components/hiring/HiringOverview';
 import Applicants from './components/hiring/Applicants';
@@ -155,7 +156,7 @@ export default function App() {
   const myCal = ctx.store.calendarConnections.find((c) => c.user_id === ctx.store.me.id);
   // Sidebar, in this order: Overview, the departments (Marketing, Academy, Lead Generation),
   // then Applications and Human Resource (blank for now, admin only). People & setup sits apart at the bottom.
-  // Academy has "Members", "Enrollees" and "Lesson Plan" subpages right under it; Human Resource has
+  // Academy has "Members", "Enrollees" and "Lesson Plan" subpages right under it, Lead Generation "Leads"; Human Resource has
   // "Process Documents", "Birthdays", "Client Directory" and "Employee Directory".
   const tabs: Tab[] = [
     ...(isAdmin ? [{ key: 'overview', label: 'Overview', icon: 'overview' as IconName }] : []),
@@ -166,6 +167,7 @@ export default function App() {
         { key: `d/${d.slug}/enrollees`, label: 'Enrollees', icon: 'enrollees' as IconName, sub: true, parent: `d/${d.slug}` },
         { key: `d/${d.slug}/lesson-plan`, label: 'Lesson Plan', icon: 'lessons' as IconName, sub: true, parent: `d/${d.slug}` },
       ] : []),
+      ...(d.slug === LEAD_GEN ? [{ key: `d/${d.slug}/leads`, label: 'Leads', icon: 'members' as IconName, sub: true, parent: `d/${d.slug}` }] : []),
     ]),
     ...(isAdmin ? [
       { key: 'applications', label: 'Applications', icon: 'applications' as IconName },
@@ -251,6 +253,7 @@ export default function App() {
             : active === `d/${ACADEMY}/members` ? <MembersPage />
             : active === `d/${ACADEMY}/enrollees` ? <Enrollees />
             : active === `d/${ACADEMY}/lesson-plan` ? <LessonPlan />
+            : active === `d/${LEAD_GEN}/leads` ? <Leads />
             : dept ? <DepartmentView dept={dept} /> : null}
         </main>
         </div>
@@ -296,7 +299,7 @@ const HR_PAGES: { slug: string; label: string; icon: IconName }[] = [
   { slug: 'employee-directory', label: 'Employee Directory', icon: 'staff' },
 ];
 type Tab = { key: string; label: string; icon: IconName; sub?: boolean; parent?: string };
-const ACADEMY = 'academy-coaching';
+const ACADEMY = 'academy-coaching', LEAD_GEN = 'lead-generation';
 const deptIcon = (slug: string): IconName => (slug === 'marketing' ? 'marketing' : slug.startsWith('academy') ? 'academy' : slug.startsWith('lead') ? 'leads' : 'dept');
 const ICONS: Record<IconName, string> = {
   overview: 'M4 4h7v7H4zM13 4h7v4h-7zM13 10h7v10h-7zM4 13h7v7H4z',

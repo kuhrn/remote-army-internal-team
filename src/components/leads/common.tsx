@@ -1,0 +1,52 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { ANY_LEAD, LEAD_DONE, contactMissing, textParts, type Lead, type LeadQuery, type LeadStatus } from '../../lib/leads';
+import { useApp } from '../../lib/context';
+import { fmtDay, today } from '../../lib/time';
+import { Badge } from '../ui';
+import './leads.css';
+
+export type View = '' | 'board' | 'follow-ups';
+/** The view, filters, page and open lead live in the link, so they can be shared and Back works. */
+export const leadLink = (q: Partial<LeadQuery> & { view?: View; page?: number; lead?: string } = {}) => {
+  const p = new URLSearchParams(); for (const [k, v] of Object.entries(q)) if (v && !(k === 'page' && v === 1)) p.set(k, String(v));
+  return `#/d/lead-generation/leads${p.size ? `?${p}` : ''}`;
+};
+export const readQuery = (p: URLSearchParams) => Object.fromEntries(Object.keys(ANY_LEAD).map((k) => [k, p.get(k) ?? ''])) as unknown as LeadQuery;
+/** Where "All leads" goes back to: the list as it was left. */
+export const lastList = { link: leadLink() };
+
+/** Loads again whenever `key` changes or reload() is called; an older, slower answer never replaces a newer one. */
+export function useLoad<T>(key: string, load: () => Promise<T>) {
+  const [data, setData] = useState<T | null>(null), [error, setError] = useState(''), [loading, setLoading] = useState(true), [turn, setTurn] = useState(0);
+  const latest = useRef(load); latest.current = load;
+  useEffect(() => {
+    let live = true;
+    setLoading(true); setError('');
+    latest.current().then((d) => live && setData(d), (e) => live && setError((e as Error).message)).finally(() => live && setLoading(false));
+    return () => { live = false; };
+  }, [key, turn]);
+  return { data, error, loading, reload: useCallback(() => setTurn((n) => n + 1), []) };
+}
+
+const KIND: Record<LeadStatus, 'done' | 'alert' | 'progress' | 'muted' | 'olive'> = {
+  New: 'muted', 'Contacted - LinkedIn': 'progress', 'Contacted - Email': 'progress', 'Follow-up Needed': 'alert', Replied: 'olive', Qualified: 'olive', Booked: 'done', Closed: 'muted', 'Not Interested': 'muted',
+};
+export const LeadBadge = ({ s }: { s: LeadStatus }) => <Badge kind={KIND[s]}>{s}</Badge>;
+export const NoContact = ({ l }: { l: Lead }) => (contactMissing(l) ? <Badge kind="alert">No contact info</Badge> : null);
+/** The follow-up date, marked when it's late and the lead is still open. */
+export function FollowUp({ l }: { l: Lead }) {
+  if (!l.next_follow_up) return <span className="muted">—</span>;
+  const open = !LEAD_DONE.includes(l.status), day = fmtDay(l.next_follow_up);
+  return open && l.next_follow_up < today() ? <Badge kind="alert">{day} · late</Badge> : open && l.next_follow_up === today() ? <Badge kind="progress">Today</Badge> : <>{day}</>;
+}
+/** Text with its web links clickable. */
+export const Linked = ({ text }: { text: string }) => <>{textParts(text).map((t, i) => (i % 2 ? <a key={i} href={t} target="_blank" rel="noopener noreferrer">{t}</a> : t))}</>;
+
+/** Who a lead can be assigned to: the Lead Generation head and the admins, plus whoever has it now. */
+export function useOwners(now?: string | null) {
+  const { store, headsOf } = useApp();
+  const dept = store.departments.find((d) => d.slug === 'lead-generation');
+  const heads = dept ? headsOf(dept.id) : [];
+  return store.profiles.filter((p) => p.id === now || heads.some((h) => h.id === p.id) || (p.active && p.role === 'admin')).sort((a, b) => a.full_name.localeCompare(b.full_name));
+}
+export const Options = ({ list, now }: { list: readonly string[]; now?: string | null }) => <>{(now && !list.includes(now) ? [now, ...list] : list).map((x) => <option key={x}>{x}</option>)}</>;

@@ -58,6 +58,18 @@ ok((await mark.from('tasks').delete().eq('id', t.id).select()).data.length === 0
 ok((await kern.from('tasks').delete().eq('id', t.id).select()).data.length === 1, 'Kern can');
 await kern.removeChannel(ch);
 
+console.log('Leads');
+const L = (sb) => sb.from('leads'), key = `e2e-${Date.now()}@leads.example`;
+const { data: ld, error: le } = await L(mark).insert({ name: 'E2E Lead', email: key.toUpperCase() }).select().single(); assert.ifError(le);
+try {
+  ok(ld.email === key && ld.status === 'New' && (await L(kern).select('id').eq('id', ld.id)).data.length === 1, 'Mark adds a lead and Kern sees it');
+  assert.ifError((await mark.rpc('lead_log', { p_lead: ld.id, p_activity: 'email', p_body: 'Hello', p_status: 'Contacted - Email', p_follow_up: '2020-01-01' })).error);
+  ok((await kern.from('lead_events').select('activity').eq('lead_id', ld.id)).data.length === 2 && (await kern.rpc('lead_counts')).data.overdue >= 1, 'a logged email moves the lead on and shows in the history and follow-ups');
+  ok((await mark.rpc('lead_keys_taken', { keys: [key, 'nobody@x.example'] })).data.join() === key, 'an email that is already here is found');
+  ok(!(await L(anon).select('id')).data?.length && (await anon.rpc('lead_counts')).error && (await L(anon).insert({ name: 'x' })).error, 'signed out, leads can’t be read or added');
+} finally { await L(kern).delete().eq('id', ld.id); }
+ok(!(await kern.from('lead_events').select('id').eq('lead_id', ld.id)).data.length, 'deleting a lead removes its history');
+
 console.log('Server programs');
 const call = async (sb, fn, body = {}) => { const { data, error } = await sb.functions.invoke(fn, { body }); return { data, status: error?.context?.status ?? 200, msg: error?.context ? (await error.context.json().catch(() => ({}))).error : '' }; };
 ok((await call(mark, 'hiring', { path: 'applicants' })).status === 403, 'a head can’t use Applications');

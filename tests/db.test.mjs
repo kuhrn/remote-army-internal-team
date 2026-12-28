@@ -26,6 +26,7 @@ await db.exec(readFileSync(new URL('0007_calendar_sync.sql', root), 'utf8'));
 await db.exec(readFileSync(new URL('0008_social_analytics.sql', root), 'utf8'));
 await db.exec(readFileSync(new URL('0009_lesson_plan.sql', root), 'utf8'));
 await db.exec(readFileSync(new URL('0010_lesson_content.sql', root), 'utf8'));
+await db.exec(readFileSync(new URL('0011_leads.sql', root), 'utf8'));
 await db.exec(`grant select, insert, update, delete on all tables in schema public to authenticated, anon;`);
 
 const ids = {
@@ -352,5 +353,35 @@ await as('carol', `update academy_lessons set content = null where lesson_id = '
 const lpLog = (await db.query(`select action, summary from activity_log where entity = 'lesson' order by id`)).rows;
 ok(lpLog.some((r) => r.action === 'created' && /AB-12 · Bot practice recap/.test(r.summary)) && lpLog.some((r) => /AB-01: status in review, notes/.test(r.summary)), 'lesson changes appear in the Academy activity log');
 ok(lpLog.some((r) => r.summary === 'AB-01: content edited') && lpLog.some((r) => r.summary === 'AB-01: content restored'), 'edits and restores appear in the activity log');
+
+console.log('Leads (0011)');
+const lead = async (who, cols) => (await as(who, `insert into leads (${Object.keys(cols).join(', ')}) values (${Object.keys(cols).map((_, i) => `$${i + 1}`).join(', ')}) returning *`, Object.values(cols))).rows[0];
+const ana = await lead('mark', { name: ' Ana Cole ', company: 'Cole Realty', email: ' Ana@Cole.EXAMPLE ', phone: '', created_at: '2026-05-10T04:00:00Z', created_by: ids.kern });
+ok(ana.name === 'Ana Cole' && ana.email === 'ana@cole.example' && ana.phone === null && ana.status === 'New' && ana.created_by === ids.mark, 'the Lead Generation head adds a lead; the database tidies it and records who');
+ok(ana.created_at.toISOString() === '2026-05-10T04:00:00.000Z' && (await lead('kern', { name: 'Future', created_at: '2999-01-01' })).created_at < new Date(Date.now() + 60000), 'an imported lead keeps its first day, but not one in the future');
+for (const who of ['carol', 'stranger']) ok((await as(who, `select count(*)::int n from leads`)).rows[0].n === 0 && !!(await fails(who, `insert into leads (name) values ('x')`)) && (await fails(who, `update leads set name = 'x'`)) === 'no-rows' && (await fails(who, `delete from leads`)) === 'no-rows', `${who} can’t see, add, change or delete leads`);
+ok((await as('carol', `select lead_counts() c`)).rows[0].c.overdue === 0 && (await as('carol', `select lead_keys_taken(array['ana@cole.example']) k`)).rows[0].k.length === 0 && !!(await fails('carol', `select lead_log($1, 'note', 'x', 'New', null)`, [ana.id])), 'nor learn anything through the page’s functions');
+ok(!!(await fails('mark', `update leads set status = 'Won' where id = $1`, [ana.id])) && !!(await fails('mark', `insert into leads (name) values ('  ')`)), 'only the nine statuses are allowed, and a lead needs a name');
+await as('mark', `update leads set status = 'Contacted - Email', created_at = now(), created_by = null where id = $1`, [ana.id]);
+const ana2 = (await as('mark', `select *, first_contact = today_manila() today from leads where id = $1`, [ana.id])).rows[0];
+ok(ana2.today && ana2.created_by === ids.mark && +ana2.created_at === +ana.created_at, 'moving to Contacted fills in the first contact date; who added it and when can’t be changed');
+await as('mark', `select lead_log($1, 'reply', ' Wants a call ', 'Replied', today_manila() - 1)`, [ana.id]);
+const ev = (await as('kern', `select * from lead_events where lead_id = $1 order by created_at, activity desc`, [ana.id])).rows;
+ok(ev.length === 3 && ev.filter((e) => e.activity === 'status').map((e) => `${e.from_status}>${e.to_status}`).join() === 'New>Contacted - Email,Contacted - Email>Replied' && ev.find((e) => e.activity === 'reply').body === 'Wants a call' && ev.every((e) => e.user_id === ids.mark), 'every status change and logged reply is in the history, with who');
+ok(!!(await fails('mark', `select lead_log($1, 'note', 'x', 'Won', null)`, [ana.id])) && (await as('mark', `select count(*)::int n from lead_events where lead_id = $1`, [ana.id])).rows[0].n === 3, 'if moving the lead fails, the activity isn’t saved either');
+ok(!!(await fails('mark', `insert into lead_events (lead_id, activity) values ($1, 'status')`, [ana.id])) && (await fails('mark', `delete from lead_events where activity = 'status'`)) === 'no-rows' && (await fails('mark', `update lead_events set body = 'x'`)) === 'no-rows', 'status history can’t be made up, changed or removed');
+await as('kern', `select lead_log($1, 'note', 'From Kern', 'Replied', null)`, [ana.id]);
+ok((await fails('mark', `delete from lead_events where body = 'From Kern'`)) === 'no-rows' && (await as('kern', `delete from lead_events where body = 'From Kern'`)).affectedRows === 1, 'a head can’t remove someone else’s entry');
+const cnts = async (who) => (await as(who, `select lead_counts() c`)).rows[0].c;
+await as('mark', `update leads set next_follow_up = today_manila() - 1 where id = $1`, [ana.id]);
+const c1 = await cnts('mark'); await as('mark', `update leads set status = 'Closed' where id = $1`, [ana.id]);
+ok(c1.overdue === 1 && c1.statuses.Replied === 1 && c1.missing === 1 && (await cnts('mark')).overdue === 0, 'counts: a late follow-up counts only while the lead is open');
+ok((await as('mark', `select lead_keys_taken(array['ana@cole.example', 'future|', 'nobody@x.example']) k`)).rows[0].k.sort().join() === 'ana@cole.example,future|', 'leads that are already here are found by email, or by name and company');
+await as('mark', `insert into leads (name) select 'Bulk ' || i from generate_series(1, 300) i`);
+await as('mark', `update leads set status = 'Not Interested', owner = $1 where name like 'Bulk %'`, [ids.mark]);
+await as('mark', `update leads set notes = 'x' where name like 'Bulk %'`);
+await as('mark', `delete from leads where name = 'Bulk 1'`);
+const ll = (await db.query(`select action, entity, summary from activity_log where entity in ('a lead', 'leads') order by id`)).rows.map((r) => `${r.action} ${r.entity}: ${r.summary}`);
+ok(ll[0] === 'insert a lead: Ana Cole · Cole Realty' && ll.includes('update a lead: Ana Cole · Cole Realty, status Contacted - Email') && ll.slice(-3).join(' | ') === 'insert leads: 300 leads | update leads: 300 leads, status Not Interested, assigned | delete a lead: Bulk 1', 'the activity log gets one entry per action, even for 300 leads');
 
 console.log(`\nAll ${passed} checks passed.`);

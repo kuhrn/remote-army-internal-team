@@ -34,7 +34,7 @@ function Browse() {
   const [busy, setBusy] = useState(false);
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
   const [whole, setWhole] = useState(false); // every lead that matches, not only this page's
-  const owners = useOwners();
+  const owners = useOwners([...(counts.data?.owners ?? []), q.owner === 'none' ? '' : q.owner]); // everyone who has leads, also someone who left
   const here = leadLink({ ...asked, view, page });
   useEffect(() => { lastList.link = here; setPicked(new Set()); setWhole(false); }, [here]);
   const set = (change: Partial<LeadQuery> & { page?: number; view?: View }) => { window.location.hash = leadLink({ ...asked, view, ...change }); };

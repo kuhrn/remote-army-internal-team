@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { LEAD_ACTIVITIES, LEAD_STATUSES, nextStatus, type Lead, type LeadActivity, type LeadEvent, type LeadStatus } from '../../lib/leads';
+import { useEffect, useState } from 'react';
+import { LEAD_ACTIVITIES, LEAD_STATUSES, nextStatus, type Lead, type LeadActivity, type LeadEvent, type LeadLog, type LeadStatus } from '../../lib/leads';
 import { useApp } from '../../lib/context';
 import { addDays, fmtDay, fmtWhen, today } from '../../lib/time';
 import { Badge, Empty, Modal, Section } from '../ui';
@@ -28,7 +28,11 @@ export default function LeadPage({ id }: { id: string }) {
           </div>
           <div className="dept-grid">
             <div className="stack-lg">
-              <Log key={`${l.status}${l.next_follow_up}${events.length}`} l={l} onSave={(e) => act(() => backend.logLead(l.id, e), 'Saved to the history')} />
+              <Log l={l} onSave={async (e) => {
+                let why = '';
+                await run(async () => { try { await backend.logLead(l.id, e); } catch (x) { why = (x as Error).message; throw x; } }, 'Saved to the history');
+                reload(); return why;
+              }} />
               <Section title="History">
                 <div className="stack">
                   {events.length === 0 && <Empty>Nothing logged yet.</Empty>}
@@ -71,16 +75,23 @@ export default function LeadPage({ id }: { id: string }) {
 
 const canRemove = (e: LeadEvent, me: string, admin: boolean) => e.activity !== 'status' && (admin || e.user_id === me);
 
-function Log({ l, onSave }: { l: Lead; onSave: (e: { activity: LeadActivity; body: string; status: LeadStatus; next_follow_up: string | null }) => Promise<boolean> }) {
+/** onSave gives back what went wrong, or ''. What was typed stays until it's saved. */
+function Log({ l, onSave }: { l: Lead; onSave: (e: LeadLog) => Promise<string> }) {
   const [activity, setActivity] = useState<LeadActivity>('email');
   const [body, setBody] = useState('');
-  const [picked, setPicked] = useState<LeadStatus | null>(null);
-  const [due, setDue] = useState(l.next_follow_up ?? '');
-  const [busy, setBusy] = useState(false);
-  const status = picked ?? nextStatus(l.status, activity);
+  const [picked, setPicked] = useState<LeadStatus | null>(null), [date, setDue] = useState<string | null>(null); // null: not touched, so as the lead has it
+  const [busy, setBusy] = useState(false), [error, setError] = useState('');
+  const status = picked ?? nextStatus(l.status, activity), due = date ?? l.next_follow_up ?? '';
+  useEffect(() => { setPicked(null); setDue(null); }, [l.status, l.next_follow_up]); // the lead changed: start from its new details
+  const save = async () => {
+    setBusy(true); setError('');
+    const why = await onSave({ activity, body, status, next_follow_up: due || null, seen: { status: l.status, next_follow_up: l.next_follow_up } });
+    setBusy(false); setError(why);
+    if (!why) { setActivity('email'); setBody(''); setPicked(null); setDue(null); }
+  };
   return (
     <Section title="Log what happened">
-      <form className="stack" onSubmit={async (e) => { e.preventDefault(); setBusy(true); await onSave({ activity, body, status, next_follow_up: due || null }); setBusy(false); }}>
+      <form className="stack" onSubmit={(e) => { e.preventDefault(); save(); }}>
         <div className="status-counts" role="group" aria-label="What happened">
           {(Object.keys(LEAD_ACTIVITIES) as LeadActivity[]).map((a) => <button key={a} type="button" className={`status-pill ${a === activity ? 'on' : ''}`} aria-pressed={a === activity} onClick={() => setActivity(a)}>{LEAD_ACTIVITIES[a].label}</button>)}
         </div>
@@ -94,6 +105,7 @@ function Log({ l, onSave }: { l: Lead; onSave: (e: { activity: LeadActivity; bod
             {due && <button type="button" className="btn btn-ghost btn-xs" onClick={() => setDue('')}>No follow-up</button>}</div>
           <button className="btn btn-primary btn-sm" disabled={busy}>{busy ? 'Saving…' : 'Save'}</button>
         </div>
+        {error && <p className="error" role="alert">{error}</p>}
       </form>
     </Section>
   );

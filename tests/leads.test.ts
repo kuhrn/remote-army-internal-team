@@ -50,6 +50,10 @@ const csv = leadsCsv([tricky], () => 'Mark'), again = readLeadsCsv(csv);
 ok(csv.includes("'=SUM(A1)") && csv.includes(',+63 900 000 0000,') && csv.includes("\"'- first"), 'exported text can’t run as a spreadsheet formula; phone numbers stay readable');
 ok((['name', 'company', 'email', 'phone', 'notes', 'priority', 'status', 'niche', 'source', 'next_follow_up', 'created_at'] as const).every((k) => again.rows[0][k] === tricky[k]) && !again.problems.length, 'an exported file goes back in unchanged');
 
+const odd = readLeadsCsv('Lead Name,Company,Email,Notes\nAna,A,N/A,Met in May\nBen,B,N/A,\nCy,C,"a@x.example, b@x.example",\nDi,D,di.o\'neil+x@mail.x.example,\n,,-,\n,,two@x.example / b,');
+ok(odd.rows.map((r) => leadKey(r)).join() === "ana|a,ben|b,cy|c,di.o'neil+x@mail.x.example,two@x.example / b|" && odd.repeated === 0, 'leads with “N/A” for an email aren’t taken for the same person');
+ok(odd.rows[0].notes === 'Email: N/A\nMet in May' && odd.rows[2].notes === 'Email: a@x.example, b@x.example' && odd.problems.filter((p) => /isn’t one email address/.test(p)).length === 4 && odd.problems.some((p) => /Row 6: no name/.test(p)), 'what was there is kept in the notes, and reported');
+
 console.log('Notion key');
 const rich = (s: string, href: string | null = null) => ({ type: 'rich_text', rich_text: [{ plain_text: s, href }] });
 const row = (name: string, more: object = {}) => ({ object: 'page', id: name, created_time: '2026-11-30T16:05:00.000Z', properties: { 'Lead Name': { type: 'title', title: [{ plain_text: name }] }, ...more } });

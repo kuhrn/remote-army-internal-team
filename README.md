@@ -36,6 +36,7 @@ Open http://localhost:5173. With no Supabase keys set, the app runs in **demo mo
    9. `0009_lesson_plan.sql`: the VA Academy Lesson Plan (Academy → Lesson Plan); one new table, nothing existing changes.
    10. `0010_lesson_content.sql`: lets every lesson in the Lesson Plan be edited on the page (adds one column).
    11. `0011_leads.sql`: Lead Generation → Leads, the lead tracker that replaces the Notion list; two new tables, nothing existing changes.
+   12. `0012_leads_safer_log.sql`: replaces two functions of the Leads page, so a page left open can't undo a colleague's change; no data changes.
 3. Go to **Project Settings → API**. Copy the **Project URL** and the **anon public** key. Never copy the `service_role` key into this repo or the hosting settings.
 
 ### 2. Sign-in settings
@@ -198,7 +199,7 @@ The Academy tab lists members from the Notion database **VA Academy Members**. N
 
 ### 3h. Lead Generation: Leads
 
-**Lead Generation → Leads** keeps the leads in the dashboard instead of Notion. It needs migration `0011_leads.sql`, and the `leads` server program for the Notion option of Import (`npx supabase functions deploy leads --project-ref <ref>`). There are no secrets to set.
+**Lead Generation → Leads** keeps the leads in the dashboard instead of Notion. It needs migrations `0011_leads.sql` and `0012_leads_safer_log.sql`, and the `leads` server program for the Notion option of Import (`npx supabase functions deploy leads --project-ref <ref>`). There are no secrets to set.
 
 - **List** (search, filters, 50 a page), **Board** (a column per status) and **Follow-ups** (overdue, today, next 7 days). The nine statuses, niches and sources are the ones from the Notion "Lead Generation Tracker".
 - A lead's page shows its details and history. Status changes are written to the history by the database and can't be edited or removed.

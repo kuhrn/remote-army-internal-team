@@ -14,7 +14,7 @@ export default function LeadForm({ lead, onClose, onSaved }: { lead?: Lead; onCl
   const [twin, setTwin] = useState<{ key: string; lead: Lead | null } | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const owners = useOwners(lead?.owner);
+  const owners = useOwners([lead?.owner]);
   const bind = (k: keyof LeadFields) => ({ value: f[k] ?? '', onChange: (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value }) });
 
   const save = async () => {

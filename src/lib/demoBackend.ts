@@ -7,7 +7,7 @@ import { alreadyMember, cleanEnrollee, duplicateRow, enrolleeToMember } from '..
 import { validatePatch, type LessonRecord } from './lessonPlan';
 import { demoCsv, demoHiring } from './demoHiring';
 import { sampleLeads } from './demoLeads';
-import { ANY_LEAD, LEADS_PER_PAGE, LEAD_STATUSES, cleanLead, compareLeads, contactMissing, leadKey, matchesLead, type Lead, type LeadEvent, type LeadFields, type LeadQuery } from './leads';
+import { ANY_LEAD, LEADS_PER_PAGE, LEAD_CHANGED, LEAD_STATUSES, cleanLead, compareLeads, contactMissing, leadKey, matchesLead, type Lead, type LeadEvent, type LeadFields, type LeadQuery } from './leads';
 import type { HiringRequest } from './hiring';
 import { validate as validateBirthday, type BirthdayInput } from '../../supabase/functions/hr/birthdays';
 import { cleanCell, cleanClient, cleanFieldName, rowLabel } from '../../supabase/functions/hr/clientFields';
@@ -764,7 +764,7 @@ export function createDemoBackend(): Backend {
     },
     async leadCounts() {
       const { leads } = leadsDb(), due = (d: LeadQuery['due']) => leads.filter(leadMatch({ ...ANY_LEAD, due: d })).length;
-      return { statuses: Object.fromEntries(LEAD_STATUSES.map((s) => [s, leads.filter((l) => l.status === s).length])), missing: leads.filter(contactMissing).length, overdue: due('overdue'), today: due('today'), week: due('week') };
+      return { statuses: Object.fromEntries(LEAD_STATUSES.map((s) => [s, leads.filter((l) => l.status === s).length])), missing: leads.filter(contactMissing).length, overdue: due('overdue'), today: due('today'), week: due('week'), owners: [...new Set(leads.flatMap((l) => l.owner ?? []))] };
     },
     async lead(id) { const { leads, events } = leadsDb(), l = leads.find((x) => x.id === id); return l ? { lead: l, events: events.filter((e) => e.lead_id === id).reverse() } : null; },
     async leadWithEmail(email) { return leadsDb().leads.find((l) => l.email === email.trim().toLowerCase()) ?? null; },
@@ -784,6 +784,7 @@ export function createDemoBackend(): Backend {
     async deleteLead(id) { const t = leadsDb(), gone = t.leads.filter((l) => l.id === id); saveLeads({ leads: t.leads.filter((l) => l.id !== id), events: t.events.filter((e) => e.lead_id !== id) }, 'delete', gone, gone[0] ? leadName(gone[0]) : ''); },
     async logLead(id, e) {
       const t = leadsDb(), l = t.leads.find((x) => x.id === id); if (!l) throw new Error('This lead is no longer there.');
+      if (l.status !== e.seen.status || l.next_follow_up !== e.seen.next_follow_up) throw new Error(LEAD_CHANGED);
       const moved = l.status !== e.status;
       t.events.push({ id: uid(), lead_id: id, activity: e.activity, body: e.body.trim() || null, from_status: null, to_status: null, user_id: userId, created_at: now() });
       changeLead(t.events, l, { status: e.status, next_follow_up: e.next_follow_up || null, ...(e.activity === 'note' || e.activity === 'reply' ? {} : { first_contact: l.first_contact ?? today() }) });

@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createClient } from '@supabase/supabase-js';
+import { ANY_LEAD, leadFilter, leadTarget, matchesLead } from '../../src/lib/leads.ts';
 
 const env = Object.fromEntries(readFileSync(new URL('../.env', import.meta.url), 'utf8').split('\n').filter((l) => /^[A-Z_]+=/.test(l)).map((l) => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1)]));
 assert.equal(env.MODE, 'local', 'local stack only');
@@ -63,12 +64,30 @@ const L = (sb) => sb.from('leads'), key = `e2e-${Date.now()}@leads.example`;
 const { data: ld, error: le } = await L(mark).insert({ name: 'E2E Lead', email: key.toUpperCase() }).select().single(); assert.ifError(le);
 try {
   ok(ld.email === key && ld.status === 'New' && (await L(kern).select('id').eq('id', ld.id)).data.length === 1, 'Mark adds a lead and Kern sees it');
-  assert.ifError((await mark.rpc('lead_log', { p_lead: ld.id, p_activity: 'email', p_body: 'Hello', p_status: 'Contacted - Email', p_follow_up: '2020-01-01' })).error);
+  assert.ifError((await mark.rpc('lead_log', { p_lead: ld.id, p_activity: 'email', p_body: 'Hello', p_status: 'Contacted - Email', p_follow_up: '2020-01-01', p_seen_status: 'New', p_seen_follow_up: null })).error);
   ok((await kern.from('lead_events').select('activity').eq('lead_id', ld.id)).data.length === 2 && (await kern.rpc('lead_counts')).data.overdue >= 1, 'a logged email moves the lead on and shows in the history and follow-ups');
+  ok(/has changed/.test((await kern.rpc('lead_log', { p_lead: ld.id, p_activity: 'note', p_body: 'Old page', p_status: 'New', p_follow_up: null, p_seen_status: 'New', p_seen_follow_up: null })).error?.message) && (await L(kern).select('status').eq('id', ld.id).single()).data.status === 'Contacted - Email', 'a page opened earlier can’t undo it');
   ok((await mark.rpc('lead_keys_taken', { keys: [key, 'nobody@x.example'] })).data.join() === key, 'an email that is already here is found');
   ok(!(await L(anon).select('id')).data?.length && (await anon.rpc('lead_counts')).error && (await L(anon).insert({ name: 'x' })).error, 'signed out, leads can’t be read or added');
 } finally { await L(kern).delete().eq('id', ld.id); }
 ok(!(await kern.from('lead_events').select('id').eq('lead_id', ld.id)).data.length, 'deleting a lead removes its history');
+
+// The filters of the page, and changing every lead that matches. Compared by hand first, so a broken filter stops here and changes nothing.
+const mk = `e2e%_${Date.now()}`, day = new Date(Date.now() + 8 * 36e5).toISOString().slice(0, 10), plus = (n) => new Date(Date.parse(day) + n * 864e5).toISOString().slice(0, 10), wk = plus(7);
+const me = (await mark.auth.getUser()).data.user.id, tl = (n, x) => ({ name: `${mk} ${n}`, status: 'New', email: null, links: null, niche: null, source: null, priority: null, owner: null, next_follow_up: null, ...x });
+try {
+  assert.ifError((await L(mark).insert([tl('late', { next_follow_up: plus(-1), priority: 'High' }), tl('today', { next_follow_up: day, owner: me, niche: 'Legal', email: 'x@leads.example' }), tl('week', { next_follow_up: wk, source: 'LinkedIn' }), tl('later', { next_follow_up: plus(8), links: 'https://x.example' }), tl('done', { next_follow_up: plus(-1), status: 'Closed' })])).error);
+  const pages = async (ask) => { const out = []; for (;;) { const r = await ask().order('id').range(out.length, out.length + 999); assert.ifError(r.error); out.push(...r.data); if (r.data.length < 1000) return out; } };
+  const every = () => pages(() => L(mark).select('*')), all = await every();
+  const same = async (q) => { const f = { ...ANY_LEAD, ...q }, got = await pages(() => leadFilter(L(mark).select('id'), f, day, wk)), want = all.filter((l) => matchesLead(l, f, day, wk)).map((l) => l.id); assert.equal(got.map((l) => l.id).join(), want.join(), JSON.stringify(q)); return want.length; };
+  const found = await Promise.all([{ due: 'overdue' }, { due: 'today' }, { due: 'week' }, { owner: 'none' }, { owner: me }, { missing: '1' }, { status: 'Closed' }, { niche: 'Legal' }, { source: 'LinkedIn' }, { priority: 'High' }, { search: mk }].map(same));
+  ok(found.every((n) => n > 0) && await same({ search: mk }) === 5 && await same({ search: mk.replace('_', 'x') }) === 0, 'every filter finds the same leads in the database as on the page');
+  const q = { ...ANY_LEAD, search: mk, status: 'New', owner: 'none' }, hit = new Set(all.filter((l) => matchesLead(l, q, day, wk)).map((l) => l.id));
+  assert.equal((await leadTarget(L(mark).select('id'), q, day, wk)).data.map((l) => l.id).sort().join(), [...hit].sort().join());
+  const ch2 = await leadTarget(L(mark).update({ priority: 'Low' }, { count: 'exact' }), q, day, wk); assert.ifError(ch2.error);
+  const after = await every();
+  ok(hit.size === 3 && ch2.count === 3 && after.every((l) => (hit.has(l.id) ? l.priority === 'Low' : l.updated_at === all.find((x) => x.id === l.id)?.updated_at)), 'changing every lead that matches changes those, and no other');
+} finally { await L(kern).delete().like('name', `${mk.replace(/[%_]/g, '\\$&')} %`); }
 
 console.log('Server programs');
 const call = async (sb, fn, body = {}) => { const { data, error } = await sb.functions.invoke(fn, { body }); return { data, status: error?.context?.status ?? 200, msg: error?.context ? (await error.context.json().catch(() => ({}))).error : '' }; };

@@ -17,15 +17,15 @@ export const lastList = { link: leadLink() };
 
 /** Loads again whenever `key` changes or reload() is called; an older, slower answer never replaces a newer one. */
 export function useLoad<T>(key: string, load: () => Promise<T>) {
-  const [data, setData] = useState<T | null>(null), [error, setError] = useState(''), [loading, setLoading] = useState(true), [turn, setTurn] = useState(0);
+  const [data, setData] = useState<T | null>(null), [error, setError] = useState(''), [turn, setTurn] = useState(0);
   const latest = useRef(load); latest.current = load;
   useEffect(() => {
     let live = true;
-    setLoading(true); setError('');
-    latest.current().then((d) => live && setData(d), (e) => live && setError((e as Error).message)).finally(() => live && setLoading(false));
+    setError('');
+    latest.current().then((d) => live && setData(d), (e) => live && setError((e as Error).message));
     return () => { live = false; };
   }, [key, turn]);
-  return { data, error, loading, reload: useCallback(() => setTurn((n) => n + 1), []) };
+  return { data, error, reload: useCallback(() => setTurn((n) => n + 1), []) };
 }
 
 const KIND: Record<LeadStatus, 'done' | 'alert' | 'progress' | 'muted' | 'olive'> = {
@@ -42,11 +42,13 @@ export function FollowUp({ l }: { l: Lead }) {
 /** Text with its web links clickable. */
 export const Linked = ({ text }: { text: string }) => <>{textParts(text).map((t, i) => (i % 2 ? <a key={i} href={t} target="_blank" rel="noopener noreferrer">{t}</a> : t))}</>;
 
-/** Who a lead can be assigned to: the Lead Generation head and the admins, plus whoever has it now. */
-export function useOwners(now?: string | null) {
+/** Who a lead can be assigned to: the Lead Generation head and the admins. `also`: people to list even if they have left. */
+export function useOwners(also: readonly (string | null | undefined)[] = []): { id: string; full_name: string }[] {
   const { store, headsOf } = useApp();
   const dept = store.departments.find((d) => d.slug === 'lead-generation');
   const heads = dept ? headsOf(dept.id) : [];
-  return store.profiles.filter((p) => p.id === now || heads.some((h) => h.id === p.id) || (p.active && p.role === 'admin')).sort((a, b) => a.full_name.localeCompare(b.full_name));
+  const known = store.profiles.filter((p) => also.includes(p.id) || heads.some((h) => h.id === p.id) || (p.active && p.role === 'admin'));
+  const hidden = [...new Set(also)].filter((id): id is string => !!id && !known.some((p) => p.id === id)); // someone this person can't see any more
+  return [...known, ...hidden.map((id) => ({ id, full_name: 'Someone' }))].sort((a, b) => a.full_name.localeCompare(b.full_name));
 }
 export const Options = ({ list, now }: { list: readonly string[]; now?: string | null }) => <>{(now && !list.includes(now) ? [now, ...list] : list).map((x) => <option key={x}>{x}</option>)}</>;

@@ -24,8 +24,10 @@ export interface LeadFields {
 }
 export interface Lead extends LeadFields { id: string; created_by: string | null; created_at: string; updated_at: string }
 export interface LeadEvent { id: string; lead_id: string; activity: LeadActivity | 'status'; body: string | null; from_status: string | null; to_status: string | null; user_id: string | null; created_at: string }
-export interface LeadLog { activity: LeadActivity; body: string; status: LeadStatus; next_follow_up: string | null }
-export interface LeadCounts { statuses: Partial<Record<LeadStatus, number>>; missing: number; overdue: number; today: number; week: number }
+/** `seen`: what the page showed. If the lead has changed since, nothing is saved. */
+export interface LeadLog { activity: LeadActivity; body: string; status: LeadStatus; next_follow_up: string | null; seen: Pick<LeadFields, 'status' | 'next_follow_up'> }
+export const LEAD_CHANGED = 'This lead has changed since you opened it. Check the new status and follow-up, then save again.';
+export interface LeadCounts { statuses: Partial<Record<LeadStatus, number>>; missing: number; overdue: number; today: number; week: number; owners: string[] }
 export interface LeadList { rows: Lead[]; total: number; page: number; pages: number }
 /** An imported lead keeps the day it was first added. */
 export type LeadImport = LeadFields & { created_at?: string };
@@ -69,7 +71,7 @@ export function cleanLead<T extends Partial<LeadImport>>(input: T): T {
   return out as T;
 }
 
-// --- the page's filters, for demo mode (live mode asks the database the same: supabaseBackend.ts leadFilter) ---------
+// --- the page's filters: matchesLead for demo mode, leadFilter for the database. deploy/local/e2e.test.mjs checks they agree.
 export function matchesLead(l: Lead, q: LeadQuery, day: string, inAWeek: string): boolean {
   const text = [l.name, l.company, l.email, l.phone, l.links, l.country, l.notes].map((x) => x ?? '').join(' ').toLowerCase();
   const due = l.next_follow_up;
@@ -80,6 +82,23 @@ export function matchesLead(l: Lead, q: LeadQuery, day: string, inAWeek: string)
 export const compareLeads = (sort: LeadSort) => (a: Lead, b: Lead) =>
   sort === 'name' ? a.name.localeCompare(b.name) : sort === 'oldest' ? a.created_at.localeCompare(b.created_at)
     : sort === 'follow-up' ? (a.next_follow_up ?? '9999').localeCompare(b.next_follow_up ?? '9999') : b.created_at.localeCompare(a.created_at);
+
+/** The page's filters as a database query. */
+export function leadFilter(r: any, q: LeadQuery, day: string, inAWeek: string) {
+  if (q.search) r = r.ilike('search', `%${q.search.replace(/[\\%_]/g, '\\$&')}%`);
+  for (const k of ['status', 'niche', 'source', 'priority'] as const) if (q[k]) r = r.eq(k, q[k]);
+  if (q.owner) r = q.owner === 'none' ? r.is('owner', null) : r.eq('owner', q.owner);
+  if (q.missing) r = r.is('email', null).is('phone', null).is('links', null);
+  if (q.due) {
+    r = r.not('status', 'in', `(${LEAD_DONE.map((s) => `"${s}"`).join()})`);
+    r = q.due === 'overdue' ? r.lt('next_follow_up', day) : q.due === 'today' ? r.eq('next_follow_up', day) : r.gt('next_follow_up', day).lte('next_follow_up', inAWeek);
+  }
+  return r;
+}
+/** The leads a change is for: the ones picked, or every one that matches. (The database refuses a change without a filter.) */
+export const leadTarget = (r: any, which: string[] | LeadQuery, day: string, inAWeek: string) =>
+  Array.isArray(which) ? r.in('id', which) : leadFilter(r.not('id', 'is', null), which, day, inAWeek);
+export const leadSort = (r: any, q: LeadQuery) => (q.sort === 'name' ? r.order('name') : q.sort === 'oldest' ? r.order('created_at') : q.sort === 'follow-up' ? r.order('next_follow_up', { nullsFirst: false }) : r.order('created_at', { ascending: false })).order('id');
 
 // --- CSV ---------------------------------------------------------------------------------------------------------------
 /** Column names in Notion's own CSV export. The dashboard's export uses the same, so a file can go back in. */
@@ -126,6 +145,8 @@ function readMoment(s: string): string | null {
   const t = new Date(`${day}T${two(h)}:${m?.[2] ?? '00'}:00+08:00`);
   return Number.isNaN(+t) ? null : t.toISOString();
 }
+/** One email address, by the rule browsers use, so the Edit form accepts it too. */
+const EMAIL = /^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/i;
 /** Notion marks some names in bold and turns company names into links; keep the words (the addresses go to Links). */
 const plain = (s: string) => s.replace(/<\/?b>|\*\*/g, '').replace(/\[([^\]]*)\]\(https?:\/\/[^)]*\)/g, '$1');
 
@@ -141,11 +162,16 @@ export function readLeadRows([head, ...body]: string[][]): LeadFile {
   body.forEach((cells, i) => {
     const v: Record<string, string> = {};
     fields.forEach((f, c) => { const x = (cells[c] ?? '').trim().replace(/^'(?=[=+\-@])/, ''); if (f && x) v[f] ??= x; });
-    const name = plain(v.name ?? '').trim() || plain(v.company ?? '').trim() || v.email || '';
+    const name = plain(v.name ?? '').trim() || plain(v.company ?? '').trim() || (v.email?.includes('@') ? v.email : '');
     const inside = [...`${v.name ?? ''} ${v.company ?? ''}`.matchAll(/\]\((https?:\/\/[^)]*)\)/g)].map((m) => m[1]).filter((u) => !v.links?.includes(u));
     if (inside.length) v.links = [v.links, ...inside].filter(Boolean).join('\n');
     const at = `Row ${i + 2}${name ? ` (${name.slice(0, 40)})` : ''}`;
     if (!name) { problems.push(`${at}: no name, company or email, so it’s left out.`); return; }
+    // "N/A" or two addresses would count as the same person for every lead that has it, so it goes to the notes instead.
+    if (v.email && !EMAIL.test(v.email)) {
+      problems.push(`${at}: “${v.email}” isn’t one email address, so it’s in the notes.`);
+      v.notes = [`Email: ${v.email}`, v.notes].filter(Boolean).join('\n'); delete v.email;
+    }
     const pick = <T extends string>(f: string, list: readonly T[], none: T | null) => {
       const hit = list.find((x) => x.toLowerCase() === (v[f] ?? '').toLowerCase());
       if (v[f] && !hit) problems.push(`${at}: ${f} “${v[f]}” isn’t in the list, so it’s ${none ?? 'left empty'}.`);

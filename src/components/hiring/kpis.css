@@ -1,0 +1,14 @@
+/* Applications: the stage totals. Equal boxes in one row; when space is short, the total sits on top and the stages share even rows. */
+.hiring-kpis-wrap { container-type: inline-size; }
+.hiring-kpis { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.hiring-kpis > .card { gap: 6px; padding: 16px 14px; min-width: 0; }
+.hiring-kpis .big { line-height: 1.15; }
+.hiring-kpis > :first-child, .hiring-kpis > :last-child:nth-child(even) { grid-column: 1 / -1; }
+@container (min-width: 520px) {
+  .hiring-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .hiring-kpis > :last-child:nth-child(even) { grid-column: auto; }
+}
+@container (min-width: 880px) {
+  .hiring-kpis { grid-template-columns: repeat(var(--cols), minmax(0, 1fr)); }
+  .hiring-kpis > :first-child { grid-column: auto; }
+}

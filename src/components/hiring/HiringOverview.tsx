@@ -1,7 +1,9 @@
+import type { CSSProperties } from 'react';
 import type { HiringDashboard } from '../../lib/hiring';
 import { fmtWhen } from '../../lib/time';
 import { Empty, Progress, Section } from '../ui';
 import { Loaded, Page, StageBadge, link, useHiring } from './common';
+import './kpis.css';
 
 /** Applications: the hiring dashboard, live from the hiring app. */
 export default function HiringOverview() {
@@ -26,13 +28,13 @@ export default function HiringOverview() {
                 {d.next && <a className="btn btn-primary btn-sm nowrap" href={link('applicants', { ref: d.next.reference })}>Review next applicant</a>}
               </div>
             </section>
-            <div className="grid-kpis">
+            <div className="hiring-kpis-wrap"><div className="hiring-kpis" style={{ '--cols': d.metrics.length > 8 ? Math.ceil(d.metrics.length / 2) : d.metrics.length } as CSSProperties}>
               {d.metrics.map((m) => (
                 <a key={m.key} className="card glass dept-card" href={link('applicants', m.key === 'total' ? {} : { status: m.key })}>
                   <span className="big">{m.value}</span><span className="muted small">{m.label}</span>
                 </a>
               ))}
-            </div>
+            </div></div>
             <Section title="Recent applications">
               {d.recent.length === 0 ? <Empty>No applications yet.</Empty> : (
                 <ul className="list">

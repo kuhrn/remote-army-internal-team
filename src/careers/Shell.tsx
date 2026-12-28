@@ -16,7 +16,7 @@ export function Shell({ children }: { children: ReactNode }) {
       <footer className="ca-foot">
         <div className="ca-wrap ca-foot-in">
           <p className="ca-label">Remote Army PH</p>
-          <nav aria-label="Footer"><a href="https://remotearmyph.com" target="_blank" rel="noreferrer">About Remote Army PH</a><a href="/privacy">Privacy notice</a><a href="/admin/login">Team login</a></nav>
+          <nav aria-label="Footer"><a href="https://remotearmyph.com" target="_blank" rel="noreferrer">About Remote Army PH</a><a href="/privacy">Privacy notice</a></nav>
         </div>
         <p className="ca-copy"><span className="ca-wrap">© {new Date().getFullYear()} Remote Army PH. All rights reserved.</span></p>
       </footer>

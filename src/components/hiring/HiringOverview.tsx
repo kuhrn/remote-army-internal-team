@@ -1,5 +1,5 @@
 import type { CSSProperties } from 'react';
-import type { HiringDashboard } from '../../lib/hiring';
+import { kpiIcon, type HiringDashboard } from '../../lib/hiring';
 import { fmtWhen } from '../../lib/time';
 import { Empty, Progress, Section } from '../ui';
 import { Loaded, Page, StageBadge, link, useHiring } from './common';
@@ -31,7 +31,9 @@ export default function HiringOverview() {
             <div className="hiring-kpis-wrap"><div className="hiring-kpis" style={{ '--cols': d.metrics.length > 8 ? Math.ceil(d.metrics.length / 2) : d.metrics.length } as CSSProperties}>
               {d.metrics.map((m) => (
                 <a key={m.key} className="card glass dept-card" href={link('applicants', m.key === 'total' ? {} : { status: m.key })}>
-                  <span className="big">{m.value}</span><span className="muted small">{m.label}</span>
+                  <span className="hiring-kpi-top"><span className="big">{m.value}</span>
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={kpiIcon(m.key)} /></svg></span>
+                  <span className="muted small">{m.label}</span>
                 </a>
               ))}
             </div></div>

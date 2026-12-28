@@ -3,6 +3,9 @@
 .hiring-kpis { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .hiring-kpis > .card { gap: 6px; padding: 16px 14px; min-width: 0; }
 .hiring-kpis .big { line-height: 1.15; }
+/* The number with its icon beside it; a very long number pushes the icon to the line above. */
+.hiring-kpi-top { display: flex; flex-wrap: wrap-reverse; align-items: center; justify-content: space-between; gap: 4px 8px; }
+.hiring-kpi-top svg { box-sizing: content-box; flex: none; padding: 7px; border-radius: 10px; background: rgba(var(--olive-rgb), 0.1); color: var(--accent); }
 .hiring-kpis > :first-child, .hiring-kpis > :last-child:nth-child(even) { grid-column: 1 / -1; }
 @container (min-width: 520px) {
   .hiring-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); }

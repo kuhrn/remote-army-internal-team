@@ -64,3 +64,15 @@ export const emailParts = (text: string, allowed?: string[]) => {
   if (at < text.length) parts.push({ text: text.slice(at) });
   return parts;
 };
+
+/** Line icons for the Applications totals (24px grid, drawn like the sidebar's). A stage someone adds later gets the tag. */
+const KPI_ICONS: Record<string, string> = {
+  total: 'M4 13l2.5-8h11L20 13v6H4zM4 13h5a3 3 0 0 0 6 0h5',
+  reviewing: 'M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z',
+  declined: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM9 9l6 6M15 9l-6 6',
+  interview_scheduled: 'M5 5h14v15H5zM5 10h14M9 3v4M15 3v4M9.5 15l2 2 3.5-3.5',
+  hired: 'M10 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM3 20c.5-3.5 3.3-6 7-6 1.5 0 2.9.4 4 1.2M16 18h6M19 15v6',
+  offer_sent: 'M21 3L10 14M21 3l-7 18-4-7-7-4 18-7z',
+  onboarded: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM8 12.5l2.7 2.7L16 9.5',
+};
+export const kpiIcon = (key: string): string => KPI_ICONS[key] ?? 'M3 12V4h8l10 10-8 8L3 12zM7.5 8.5h.01';

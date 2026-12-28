@@ -22,7 +22,8 @@ export interface LeadFields {
   niche: string | null; source: string | null; priority: LeadPriority | null; status: LeadStatus; notes: string | null;
   first_contact: string | null; next_follow_up: string | null; owner: string | null;
 }
-export interface Lead extends LeadFields { id: string; created_by: string | null; created_at: string; updated_at: string }
+/** do_not_contact: kept by the database from the do-not-contact list (0013_campaigns.sql). */
+export interface Lead extends LeadFields { id: string; do_not_contact?: boolean; created_by: string | null; created_at: string; updated_at: string }
 export interface LeadEvent { id: string; lead_id: string; activity: LeadActivity | 'status'; body: string | null; from_status: string | null; to_status: string | null; user_id: string | null; created_at: string }
 /** `seen`: what the page showed. If the lead has changed since, nothing is saved. */
 export interface LeadLog { activity: LeadActivity; body: string; status: LeadStatus; next_follow_up: string | null; seen: Pick<LeadFields, 'status' | 'next_follow_up'> }

@@ -1,10 +1,11 @@
 import { validatePatch } from './lessonPlan';
 
-const LEAD_COLS = 'id,name,company,email,phone,links,country,niche,source,priority,status,notes,first_contact,next_follow_up,owner,created_by,created_at,updated_at';
+const LEAD_COLS = 'id,name,company,email,phone,links,country,niche,source,priority,status,notes,first_contact,next_follow_up,owner,do_not_contact,created_by,created_at,updated_at';
 const LESSON_COLS = 'lesson_id,status,owner,notes,asset_url,custom,content,updated_at';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import type { Backend, SocialData, Store } from './types';
 import { addDays, today } from './time';
+import { supabaseCampaigns } from './supabaseCampaigns';
 import { chunks, fetchAll } from './fetchAll';
 import { LEADS_PER_PAGE, cleanLead, leadFilter, leadSort, leadTarget, type Lead, type LeadList } from './leads';
 
@@ -196,6 +197,7 @@ export function createSupabaseBackend(url: string, anonKey: string): Backend {
       return { rows: data as Lead[], total: count ?? 0, page, pages: Math.max(1, Math.ceil((count ?? 0) / size)) };
     },
     async leadCounts() { return await must(sb.rpc('lead_counts')); },
+    ...supabaseCampaigns(sb),
     async lead(id) {
       if (!/^[0-9a-f-]{36}$/i.test(id)) return null; // a mistyped link
       const [lead, events] = await Promise.all([

@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
-import { LEAD_ACTIVITIES, LEAD_STATUSES, nextStatus, type Lead, type LeadActivity, type LeadEvent, type LeadLog, type LeadStatus } from '../../lib/leads';
+import { LEAD_ACTIVITIES, LEAD_STATUSES, leadKey, nextStatus, type Lead, type LeadActivity, type LeadEvent, type LeadLog, type LeadStatus } from '../../lib/leads';
 import { useApp } from '../../lib/context';
 import { addDays, fmtDay, fmtWhen, today } from '../../lib/time';
 import { Badge, Empty, Modal, Section } from '../ui';
 import { Loaded } from '../hiring/common';
+import { campaignLink } from '../campaigns/common';
 import LeadForm from './LeadForm';
 import { FollowUp, LeadBadge, Linked, NoContact, Options, lastList, useLoad } from './common';
 
@@ -11,9 +12,11 @@ import { FollowUp, LeadBadge, Linked, NoContact, Options, lastList, useLoad } fr
 export default function LeadPage({ id }: { id: string }) {
   const { backend, run, person, isAdmin, store } = useApp();
   const { data, error, reload } = useLoad(id, async () => { const d = await backend.lead(id); if (!d) throw new Error('This lead isn’t here. It may have been deleted.'); return d; });
-  const [open, setOpen] = useState<'edit' | 'delete' | null>(null);
+  const [open, setOpen] = useState<'edit' | 'delete' | 'block' | null>(null);
+  const camps = useLoad(`campaigns ${id}`, () => backend.leadCampaigns(id));
   const who = (p: string | null) => (p ? person(p)?.full_name ?? 'Someone' : 'System');
-  const act = async (fn: () => Promise<unknown>, said: string) => { const ok = await run(fn, said); if (ok) reload(); return ok; };
+  const again = () => { reload(); camps.reload(); };
+  const act = async (fn: () => Promise<unknown>, said: string) => { const ok = await run(fn, said); if (ok) again(); return ok; };
   const remove = async () => { if (await run(() => backend.deleteLead(id), 'Lead deleted')) window.location.hash = lastList.link; };
 
   return (
@@ -23,15 +26,15 @@ export default function LeadPage({ id }: { id: string }) {
         <>
           <div className="row-between">
             <div className="page-head"><h1>{l.name}</h1><p className="muted">{l.company ? `${l.company} · ` : ''}added {fmtWhen(l.created_at)}</p></div>
-            <div className="chips"><LeadBadge s={l.status} /><NoContact l={l} />
-              <button className="btn btn-ghost btn-sm" onClick={() => setOpen('edit')}>Edit</button><button className="btn btn-ghost btn-sm" onClick={() => setOpen('delete')}>Delete</button></div>
+            <div className="chips"><LeadBadge s={l.status} />{l.do_not_contact && <Badge kind="alert">Do not contact</Badge>}<NoContact l={l} />
+              <button className="btn btn-ghost btn-sm" onClick={() => setOpen('edit')}>Edit</button>{!l.do_not_contact && <button className="btn btn-ghost btn-sm" onClick={() => setOpen('block')}>Do not contact</button>}<button className="btn btn-ghost btn-sm" onClick={() => setOpen('delete')}>Delete</button></div>
           </div>
           <div className="dept-grid">
             <div className="stack-lg">
               <Log l={l} onSave={async (e) => {
                 let why = '';
                 await run(async () => { try { await backend.logLead(l.id, e); } catch (x) { why = (x as Error).message; throw x; } }, 'Saved to the history');
-                reload(); return why;
+                again(); return why;
               }} />
               <Section title="History">
                 <div className="stack">
@@ -55,12 +58,20 @@ export default function LeadPage({ id }: { id: string }) {
                   ['Email', l.email && <a href={`mailto:${encodeURIComponent(l.email)}`}>{l.email}</a>], ['Phone', l.phone && <a href={`tel:${l.phone.replace(/[^\d+]/g, '')}`}>{l.phone}</a>], ['Country', l.country], ['Niche', l.niche], ['Lead source', l.source],
                   ['Priority', l.priority], ['Assigned to', l.owner && who(l.owner)], ['First contact', l.first_contact && fmtDay(l.first_contact)], ['Next follow-up', l.next_follow_up && <FollowUp l={l} />],
                 ] as const).map(([k, v]) => <div key={k} className="row-between small"><span className="muted">{k}</span><strong className="lead-value">{v || '—'}</strong></div>)}
+                {camps.error && <p className="error" role="alert">{camps.error}</p>}
+                {!!camps.data?.length && <div className="report"><h5>Campaigns</h5>{camps.data.map((c) => <p key={c.campaign_id} className="lead-value"><a href={campaignLink({ campaign: c.campaign_id })}>{c.campaign}</a> <span className="muted">· {c.state === 'done' ? 'finished' : c.state === 'stopped' ? `stopped: ${c.reason}` : `step ${c.step} of ${c.steps}${c.due ? `, ${fmtDay(c.due)}` : ', waiting to start'}`}</span></p>)}</div>}
                 <div className="report"><h5>Links</h5><p className="pre lead-value">{l.links ? <Linked text={l.links} /> : <span className="muted">None</span>}</p></div>
                 <div className="report"><h5>Notes</h5><p className="pre lead-value">{l.notes ? <Linked text={l.notes} /> : <span className="muted">None</span>}</p></div>
               </div>
             </Section>
           </div>
-          {open === 'edit' && <LeadForm lead={l} onClose={() => setOpen(null)} onSaved={() => { setOpen(null); reload(); }} />}
+          {open === 'edit' && <LeadForm lead={l} onClose={() => setOpen(null)} onSaved={() => { setOpen(null); again(); }} />}
+          {open === 'block' && (
+            <Modal title="Do not contact this person?" onClose={() => setOpen(null)}>
+              <div className="stack"><p><strong>{l.name}</strong>{l.company && ` · ${l.company}`}</p><p>Their follow-ups stop, and they can’t be added to any campaign. You can undo this in Campaigns → Do not contact.</p>
+                <div className="row-end"><button className="btn btn-ghost" onClick={() => setOpen(null)}>Cancel</button><button className="btn btn-primary" onClick={async () => { if (await act(() => backend.block({ key: leadKey(l), label: l.name + (l.company ? ` · ${l.company}` : ''), reason: null }), 'Won’t be contacted again')) setOpen(null); }}>Do not contact</button></div></div>
+            </Modal>
+          )}
           {open === 'delete' && (
             <Modal title="Delete this lead?" onClose={() => setOpen(null)}>
               <div className="stack"><p><strong>{l.name}</strong>{l.company && ` · ${l.company}`}</p><p>This permanently deletes the lead and its history. It can’t be undone. To keep the record, set the status to Not Interested instead.</p>

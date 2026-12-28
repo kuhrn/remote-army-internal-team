@@ -28,6 +28,7 @@ await db.exec(readFileSync(new URL('0009_lesson_plan.sql', root), 'utf8'));
 await db.exec(readFileSync(new URL('0010_lesson_content.sql', root), 'utf8'));
 await db.exec(readFileSync(new URL('0011_leads.sql', root), 'utf8'));
 await db.exec(readFileSync(new URL('0012_leads_safer_log.sql', root), 'utf8'));
+await db.exec(readFileSync(new URL('0013_campaigns.sql', root), 'utf8'));
 await db.exec(`grant select, insert, update, delete on all tables in schema public to authenticated, anon;`);
 
 const ids = {
@@ -65,6 +66,8 @@ async function fails(user, sql, params) {
   try { const r = await as(user, sql, params); return r.affectedRows === 0 ? 'no-rows' : false; }
   catch (e) { return e.message; }
 }
+/** For calling a function, where a success has no affected rows either: only a real error counts. */
+const refused = async (user, sql, params) => { const r = await fails(user, sql, params); return r === 'no-rows' ? '' : r || ''; };
 let passed = 0;
 const ok = (cond, msg) => { assert.ok(cond, msg); passed++; console.log('  ✓', msg); };
 
@@ -361,7 +364,7 @@ const ana = await lead('mark', { name: ' Ana Cole ', company: 'Cole Realty', ema
 ok(ana.name === 'Ana Cole' && ana.email === 'ana@cole.example' && ana.phone === null && ana.status === 'New' && ana.created_by === ids.mark, 'the Lead Generation head adds a lead; the database tidies it and records who');
 ok(ana.created_at.toISOString() === '2026-05-10T04:00:00.000Z' && (await lead('kern', { name: 'Future', created_at: '2999-01-01' })).created_at < new Date(Date.now() + 60000), 'an imported lead keeps its first day, but not one in the future');
 for (const who of ['carol', 'stranger']) ok((await as(who, `select count(*)::int n from leads`)).rows[0].n === 0 && !!(await fails(who, `insert into leads (name) values ('x')`)) && (await fails(who, `update leads set name = 'x'`)) === 'no-rows' && (await fails(who, `delete from leads`)) === 'no-rows', `${who} can’t see, add, change or delete leads`);
-ok((await as('carol', `select lead_counts() c`)).rows[0].c.overdue === 0 && (await as('carol', `select lead_keys_taken(array['ana@cole.example']) k`)).rows[0].k.length === 0 && !!(await fails('carol', `select lead_log($1, 'note', 'x', 'New', null, 'New', null)`, [ana.id])), 'nor learn anything through the page’s functions');
+ok((await as('carol', `select lead_counts() c`)).rows[0].c.overdue === 0 && (await as('carol', `select lead_keys_taken(array['ana@cole.example']) k`)).rows[0].k.length === 0 && !!(await refused('carol', `select lead_log($1, 'note', 'x', 'New', null, 'New', null)`, [ana.id])), 'nor learn anything through the page’s functions');
 ok(!!(await fails('mark', `update leads set status = 'Won' where id = $1`, [ana.id])) && !!(await fails('mark', `insert into leads (name) values ('  ')`)), 'only the nine statuses are allowed, and a lead needs a name');
 await as('mark', `update leads set status = 'Contacted - Email', created_at = now(), created_by = null where id = $1`, [ana.id]);
 const ana2 = (await as('mark', `select *, first_contact = today_manila() today from leads where id = $1`, [ana.id])).rows[0];
@@ -369,9 +372,9 @@ ok(ana2.today && ana2.created_by === ids.mark && +ana2.created_at === +ana.creat
 await as('mark', `select lead_log($1, 'reply', ' Wants a call ', 'Replied', today_manila() - 1, 'Contacted - Email', null)`, [ana.id]);
 const ev = (await as('kern', `select * from lead_events where lead_id = $1 order by created_at, activity desc`, [ana.id])).rows;
 ok(ev.length === 3 && ev.filter((e) => e.activity === 'status').map((e) => `${e.from_status}>${e.to_status}`).join() === 'New>Contacted - Email,Contacted - Email>Replied' && ev.find((e) => e.activity === 'reply').body === 'Wants a call' && ev.every((e) => e.user_id === ids.mark), 'every status change and logged reply is in the history, with who');
-ok(!!(await fails('mark', `select lead_log($1, 'note', 'x', 'Won', null, 'Replied', today_manila() - 1)`, [ana.id])) && (await as('mark', `select count(*)::int n from lead_events where lead_id = $1`, [ana.id])).rows[0].n === 3, 'if moving the lead fails, the activity isn’t saved either');
+ok(!!(await refused('mark', `select lead_log($1, 'note', 'x', 'Won', null, 'Replied', today_manila() - 1)`, [ana.id])) && (await as('mark', `select count(*)::int n from lead_events where lead_id = $1`, [ana.id])).rows[0].n === 3, 'if moving the lead fails, the activity isn’t saved either');
 ok(!!(await fails('mark', `insert into lead_events (lead_id, activity) values ($1, 'status')`, [ana.id])) && (await fails('mark', `delete from lead_events where activity = 'status'`)) === 'no-rows' && (await fails('mark', `update lead_events set body = 'x'`)) === 'no-rows', 'status history can’t be made up, changed or removed');
-for (const [seen, due] of [['Contacted - Email', 'today_manila() - 1'], ['Replied', 'null']]) ok(/has changed/.test(await fails('kern', `select lead_log($1, 'note', 'old page', 'New', null, '${seen}', ${due})`, [ana.id])), `a page opened before the ${due === 'null' ? 'follow-up' : 'status'} changed can’t undo it`);
+for (const [seen, due] of [['Contacted - Email', 'today_manila() - 1'], ['Replied', 'null']]) ok(/has changed/.test(await refused('kern', `select lead_log($1, 'note', 'old page', 'New', null, '${seen}', ${due})`, [ana.id])), `a page opened before the ${due === 'null' ? 'follow-up' : 'status'} changed can’t undo it`);
 ok((await as('mark', `select status, next_follow_up = today_manila() - 1 as due, (select count(*)::int from lead_events where lead_id = $1) n from leads where id = $1`, [ana.id])).rows.every((r) => r.status === 'Replied' && r.due && r.n === 3), 'and nothing of it is saved');
 await as('kern', `select lead_log($1, 'note', 'From Kern', 'Replied', null, 'Replied', today_manila() - 1)`, [ana.id]);
 ok((await fails('mark', `delete from lead_events where body = 'From Kern'`)) === 'no-rows' && (await as('kern', `delete from lead_events where body = 'From Kern'`)).affectedRows === 1, 'a head can’t remove someone else’s entry');
@@ -387,5 +390,70 @@ await as('mark', `delete from leads where name = 'Bulk 1'`);
 ok((await cnts('mark')).owners.join() === ids.mark && (await cnts('carol')).owners.length === 0, 'the page learns who has leads, and only the people of Lead Generation do');
 const ll = (await db.query(`select action, entity, summary from activity_log where entity in ('a lead', 'leads') order by id`)).rows.map((r) => `${r.action} ${r.entity}: ${r.summary}`);
 ok(ll[0] === 'insert a lead: Ana Cole · Cole Realty' && ll.includes('update a lead: Ana Cole · Cole Realty, status Contacted - Email') && ll.slice(-3).join(' | ') === 'insert leads: 300 leads | update leads: 300 leads, status Not Interested, assigned | delete a lead: Bulk 1', 'the activity log gets one entry per action, even for 300 leads');
+
+console.log('Campaigns (0013)');
+const q1 = async (who, sql, args = []) => (await as(who, sql, args)).rows[0];
+const step = (day, channel = 'email') => ({ day, channel, subject: channel === 'email' ? `S${day}` : '', body: `B${day}` });
+const camp = async (name, steps, per_day = 12) => (await q1('mark', `insert into campaigns (name, steps, per_day, state) values ($1, $2, $3, 'running') returning *`, [name, JSON.stringify(steps), per_day]));
+const cadd = async (c, ls, who = 'mark') => (await q1(who, `select campaign_add($1, $2) r`, [c.id, ls.map((l) => l.id)])).r;
+const go = (c, state = 'running') => as('mark', `update campaigns set state = $2 where id = $1`, [c.id, state]);
+const todo = async (c) => (await as('mark', `select * from campaign_today() where campaign_id = $1`, [c.id])).rows;
+const place = async (c, l) => q1('mark', `select *, due - today_manila() as days from campaign_leads where campaign_id = $1 and lead_id = $2`, [c.id, l.id]);
+const did = (c, l, n, sent = true) => refused('mark', `select campaign_step($1, $2, $3, $4)`, [c.id, l.id, n, sent]);
+ok((await q1('mark', `select count(*)::int n from lead_templates`)).n === 5 && (await q1('mark', `select footer from campaign_settings`)).footer === '', 'the five approved emails are there, and the footer waits to be filled in');
+const c0 = await camp('Plan', [step(1), step(3), step(7), step(14)], 2);
+ok(c0.state === 'draft' && c0.created_by === ids.mark, 'a new campaign is always a draft, with who made it');
+for (const [bad, why] of [[[], 'no steps'], [[step(2)], 'not starting on day 1'], [[step(1), step(1)], 'two steps on a day'], [[{ ...step(1), subject: ' ' }], 'an email without a subject'], [[{ ...step(1), body: '' }], 'an empty message'], [[step(1, 'fax')], 'an unknown way to contact']])
+  ok(!!(await fails('mark', `insert into campaigns (name, steps) values ('x', $1)`, [JSON.stringify(bad)])), `a campaign with ${why} is refused`);
+const P = []; for (const [n, x] of [['a'], ['b', { priority: 'High' }], ['c'], ['d'], ['nomail', { email: '' }], ['replied', { status: 'Replied' }], ['twin', { email: 'a@p.example' }]]) P.push(await lead('mark', { name: `P ${n}`, email: `${n}@p.example`, ...x }));
+const [pa, pb, pc, pd] = P;
+await as('mark', `insert into lead_blocks (key, label) values (' C@p.example ', 'P c')`);
+ok((await q1('mark', `select do_not_contact d from leads where id = $1`, [pc.id])).d, 'do not contact marks the lead');
+ok(JSON.stringify(Object.entries(await cadd(c0, P)).sort()) === JSON.stringify([['added', 3], ['blocked', 1], ['here', 1], ['no_email', 1], ['status', 1]]), 'adding leaves out: do not contact, no email, already replied, and a second lead with the same email');
+ok((await cadd(c0, [pa])).here === 1 && (await todo(c0)).length === 0, 'nobody is added twice, and a draft has nothing to do');
+const other = await camp('Other', [step(1)]);
+ok((await cadd(other, [pa, P[6]])).busy === 2, 'nobody is in two campaigns at once, also not as a second lead with the same email');
+await go(c0);
+ok((await todo(c0)).map((r) => r.name).join() === 'P b,P a', 'today: only the new leads for one day, high priority first');
+ok(!(await did(c0, pb, 1)) && /already done/.test(await did(c0, pb, 1)), 'a step counts once, even when two people press it');
+const pb1 = await place(c0, pb), pbl = await q1('mark', `select status, first_contact = today_manila() fc, next_follow_up - today_manila() nf, (select string_agg(coalesce(body, to_status), '|' order by activity) from lead_events where lead_id = $1) ev from leads where id = $1`, [pb.id]);
+ok(pb1.step === 2 && pb1.days === 2 && pb1.sent === 1 && pbl.status === 'Contacted - Email' && pbl.fc && pbl.nf === 2 && pbl.ev === 'Plan, step 1 of 4: S1|Contacted - Email', 'sending moves the lead on: status, history, and the next one two days later');
+ok((await todo(c0)).map((r) => r.name).join() === 'P a', 'and the day’s limit still counts it');
+await db.query(`update campaign_leads set due = public.today_manila() - 5 where lead_id = $1`, [pb.id]);
+ok((await todo(c0)).map((r) => `${r.name} ${r.step} ${r.subject}`).join() === 'P b 2 S3,P a 1 S1', 'a late follow-up comes first');
+await did(c0, pb, 2); ok((await place(c0, pb)).days === 4, 'after a late one, the next keeps its distance instead of coming at once');
+await as('mark', `update leads set next_follow_up = today_manila() + 30 where id = $1`, [pb.id]);
+await did(c0, pb, 3, false); const pb3 = await place(c0, pb);
+ok(pb3.step === 4 && pb3.days === 7 && pb3.sent === 2 && (await q1('mark', `select next_follow_up - today_manila() n from leads where id = $1`, [pb.id])).n === 30, 'skipping moves on without counting it as sent, and a later date someone picked stays');
+await did(c0, pb, 4); ok((await place(c0, pb)).state === 'done' && /already done/.test(await did(c0, pb, 4)), 'after the last step the lead is finished');
+await did(c0, pa, 1); await as('mark', `update leads set status = 'Replied' where id = $1`, [pa.id]);
+const pas = await place(c0, pa); ok(pas.state === 'stopped' && pas.reason === 'Replied' && pas.due === null && /have stopped/.test(await did(c0, pa, 2)), 'a reply stops the follow-ups by itself');
+ok((await todo(c0)).map((r) => r.name).join() === '', 'two were started today, so the third waits for tomorrow');
+await as('mark', `insert into lead_blocks (key, label) values ('d@p.example', 'P d')`);
+const pds = await place(c0, pd); ok(pds.state === 'stopped' && pds.reason === 'Do not contact', 'do not contact stops them too');
+await as('mark', `update leads set email = 'new-d@p.example' where id = $1`, [pd.id]);
+ok((await q1('mark', `select do_not_contact d from leads where id = $1`, [pd.id])).d && (await q1('mark', `select count(*)::int n from lead_blocks where key like '%d@p.example'`)).n === 2, 'changing the email doesn’t lift it');
+await as('mark', `delete from leads where id = $1`, [pd.id]);
+ok((await lead('mark', { name: 'Again', email: 'D@p.example' })).do_not_contact === true, 'nor does deleting the lead and adding it again');
+ok(!(await q1('mark', `update leads set do_not_contact = true where id = $1 returning do_not_contact d`, [pa.id])).d, 'only the list decides who is on it');
+await as('mark', `delete from lead_blocks where key = 'c@p.example'`);
+ok(!(await q1('mark', `select do_not_contact d from leads where id = $1`, [pc.id])).d && (await cadd(c0, [pc])).added === 1, 'taking someone off the list lets them in again');
+await as('mark', `select campaign_take_out($1, $2)`, [c0.id, pc.id]);
+ok((await cadd(c0, [pc])).added === 1 && !!(await refused('mark', `select campaign_take_out($1, $2)`, [c0.id, pb.id])), 'someone taken out before anything was sent can come back');
+ok(/reworded/.test(await fails('mark', `update campaigns set steps = $2 where id = $1`, [c0.id, JSON.stringify([step(1)])])) && !(await fails('mark', `update campaigns set steps = $2 where id = $1`, [c0.id, JSON.stringify([step(1), step(4), step(8), step(20)])])), 'a started campaign can be reworded, not cut short');
+await go(c0, 'paused'); ok((await todo(c0)).length === 0 && /isn’t running/.test(await did(c0, pc, 1)) && !!(await fails('mark', `update campaigns set state = 'draft' where id = $1`, [c0.id])), 'a paused campaign has nothing to do');
+const cl = (await q1('mark', `select campaign_list() l`)).l.find((c) => c.id === c0.id);
+ok(cl.waiting === 1 && cl.done === 1 && cl.stopped === 1 && cl.sent === 4 && cl.sent_today === 2, 'the numbers of a campaign add up');
+await go(c0, 'ended'); ok((await place(c0, pc)).reason === 'Campaign ended' && !!(await fails('mark', `update campaigns set state = 'running' where id = $1`, [c0.id])) && (await cadd(other, [pc])).added === 1, 'ending stops everyone, for good, and frees them for another campaign');
+for (const who of ['carol', 'stranger']) {
+  const none = await Promise.all(['campaigns', 'campaign_leads', 'lead_blocks', 'lead_templates', 'campaign_settings'].map(async (t) => (await q1(who, `select count(*)::int n from ${t}`)).n));
+  ok(none.every((n) => n === 0) && (await q1(who, `select campaign_list() l`)).l.length === 0 && (await as(who, `select * from campaign_today()`)).rows.length === 0 && !!(await refused(who, `select campaign_add($1, $2)`, [other.id, [pa.id]])) && !!(await refused(who, `select campaign_step($1, $2, 1, true)`, [other.id, pc.id]))
+    && !!(await refused(who, `select campaign_take_out($1, $2)`, [other.id, pc.id])) && !!(await fails(who, `insert into lead_blocks (key, label) values ('x@x.example', 'x')`)) && !!(await fails(who, `insert into campaigns (name, steps) values ('x', $1)`, [JSON.stringify([step(1)])])), `${who} can’t see or change any of it`);
+}
+ok(!!(await fails('mark', `insert into campaign_leads (campaign_id, lead_id) values ($1, $2)`, [other.id, pa.id])) && (await fails('mark', `update campaign_leads set due = null`)) === 'no-rows', 'nor can the head go around the rules');
+await as('mark', `delete from campaigns where id = $1`, [other.id]);
+ok((await q1('mark', `select count(*)::int n from leads where id = $1`, [pc.id])).n === 1, 'deleting a campaign keeps its leads');
+const cg = (await db.query(`select action || ' ' || entity || ': ' || summary s from activity_log where entity in ('a campaign', 'a do-not-contact entry') order by id`)).rows.map((r) => r.s);
+ok(['insert a campaign: Plan', 'update a campaign: Plan, 3 leads added', 'update a campaign: Plan, started', 'update a campaign: Plan, ended', 'insert a do-not-contact entry: P d'].every((x) => cg.includes(x)), 'the activity log says what happened');
 
 console.log(`\nAll ${passed} checks passed.`);

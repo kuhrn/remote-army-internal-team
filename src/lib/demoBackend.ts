@@ -6,6 +6,7 @@ import { addDays, dayOfWeek, manilaDay, today, weekStart } from './time';
 import { alreadyMember, cleanEnrollee, duplicateRow, enrolleeToMember } from '../../supabase/functions/academy/sheets';
 import { validatePatch, type LessonRecord } from './lessonPlan';
 import { demoCsv, demoHiring } from './demoHiring';
+import { CAMPAIGNS_KEY, demoCampaigns } from './demoCampaigns';
 import { sampleLeads } from './demoLeads';
 import { ANY_LEAD, LEADS_PER_PAGE, LEAD_CHANGED, LEAD_STATUSES, cleanLead, compareLeads, contactMissing, leadKey, matchesLead, type Lead, type LeadEvent, type LeadFields, type LeadQuery } from './leads';
 import type { HiringRequest } from './hiring';
@@ -762,6 +763,7 @@ export function createDemoBackend(): Backend {
       const pages = Math.max(1, Math.ceil(rows.length / size)), at = page > pages ? 1 : page;
       return { rows: rows.slice((at - 1) * size, at * size), total: rows.length, page: at, pages };
     },
+    ...demoCampaigns({ load: leadsDb, save: saveLeads, change: changeLead, match: leadMatch, user: () => userId }),
     async leadCounts() {
       const { leads } = leadsDb(), due = (d: LeadQuery['due']) => leads.filter(leadMatch({ ...ANY_LEAD, due: d })).length;
       return { statuses: Object.fromEntries(LEAD_STATUSES.map((s) => [s, leads.filter((l) => l.status === s).length])), missing: leads.filter(contactMissing).length, overdue: due('overdue'), today: due('today'), week: due('week'), owners: [...new Set(leads.flatMap((l) => l.owner ?? []))] };
@@ -1061,4 +1063,4 @@ export function resolveLabel(label: string, profiles: Profile[]): Profile | unde
   return undefined;
 }
 
-export function resetDemo() { localStorage.removeItem(KEY); localStorage.removeItem(USER_KEY); localStorage.removeItem(ACADEMY_KEY); localStorage.removeItem(ENROLLEES_KEY); localStorage.removeItem(LESSONS_KEY); localStorage.removeItem(LEADS_KEY); localStorage.removeItem(BIRTHDAYS_KEY); localStorage.removeItem(CLIENTS_KEY); localStorage.removeItem(EMPLOYEES_KEY); }
+export function resetDemo() { localStorage.removeItem(KEY); localStorage.removeItem(USER_KEY); localStorage.removeItem(ACADEMY_KEY); localStorage.removeItem(ENROLLEES_KEY); localStorage.removeItem(LESSONS_KEY); localStorage.removeItem(LEADS_KEY); localStorage.removeItem(CAMPAIGNS_KEY); localStorage.removeItem(BIRTHDAYS_KEY); localStorage.removeItem(CLIENTS_KEY); localStorage.removeItem(EMPLOYEES_KEY); }

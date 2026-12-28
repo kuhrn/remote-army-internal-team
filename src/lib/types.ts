@@ -1,5 +1,6 @@
 import type { CustomLesson, LessonPatch, LessonRecord } from './lessonPlan';
 import type { Lead, LeadCounts, LeadEvent, LeadFields, LeadImport, LeadList, LeadLog, LeadQuery } from './leads';
+import type { CampaignsApi } from './campaigns';
 import type { Birthday, BirthdayInput } from '../../supabase/functions/hr/birthdays';
 import type { ClientSheet } from '../../supabase/functions/hr/clientFields';
 export type { Birthday, BirthdayInput, ClientSheet };
@@ -152,7 +153,7 @@ export type MetricInput = Omit<Metric, 'id'> & { id?: string };
 export type TemplateInput = Omit<TaskTemplate, 'id'> & { id?: string };
 export type DepartmentInput = Omit<Department, 'id'> & { id?: string };
 
-export interface Backend {
+export interface Backend extends CampaignsApi {
   mode: 'demo' | 'live';
   currentUserId(): Promise<string | null>;
   onAuthChange(cb: () => void): () => void;

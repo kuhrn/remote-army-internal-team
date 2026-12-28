@@ -36,6 +36,26 @@ insert into leads (name, company, email, phone, links, country, niche, source, p
     (array['New','New','Contacted - Email','New','Contacted - LinkedIn','Contacted - Email','New','Replied','Contacted - LinkedIn','Follow-up Needed','New','Contacted - Email','Not Interested','Qualified','New','Contacted - LinkedIn','Booked','New','Contacted - Email','Closed'])[1 + i % 20] s
     from generate_series(1, 240) i) g
   where not exists (select 1 from leads);
+-- Two DEMO campaigns made of those leads, only while there are none: one that runs, and a draft with LinkedIn, a call and an email.
+do $$
+declare plan jsonb; c uuid; who uuid := (select id from profiles where email = 'mark@remotearmy.test');
+begin
+  if exists (select 1 from campaigns) or not exists (select 1 from leads where company like '%(DEMO)') then return; end if;
+  select jsonb_agg(jsonb_build_object('day', (array[1, 3, 7, 14])[n], 'channel', 'email', 'subject', subject, 'body', body) order by n) into plan
+    from (select row_number() over (order by created_at, id) n, * from lead_templates) t where n <= 4;
+  insert into campaigns (name, steps, state) values ('Free VA trial (DEMO)', plan, 'running') returning id into c;
+  insert into campaign_leads (campaign_id, lead_id, step, due, sent, started_on, last_sent_on)
+    select c, id, 2 + n % 2, next_follow_up, 1 + n % 2, today_manila() - 6, today_manila() - 3 from (select row_number() over (order by next_follow_up, id) n, * from leads
+      where company like '%(DEMO)' and status = 'Contacted - Email' and email is not null and next_follow_up between today_manila() - 2 and today_manila() + 5) l where n <= 12;
+  insert into campaign_leads (campaign_id, lead_id, step, state, reason, sent, started_on, last_sent_on)
+    select c, id, 2, 'stopped', 'Replied', 1, today_manila() - 6, today_manila() - 6 from leads where company like '%(DEMO)' and status = 'Replied' and email is not null order by id limit 3;
+  insert into campaign_leads (campaign_id, lead_id) select c, id from leads where company like '%(DEMO)' and status = 'New' and email is not null order by created_at desc, id limit 30;
+  insert into campaigns (name, per_day, steps) values ('LinkedIn hello (DEMO)', 8, jsonb_build_array(
+    jsonb_build_object('day', 1, 'channel', 'linkedin', 'subject', '', 'body', 'Hi {first name}, I came across {company} and would love to connect.'),
+    jsonb_build_object('day', 4, 'channel', 'call', 'subject', '', 'body', 'Say hello, ask how {company} handles admin work, and offer the free trial.'), jsonb_set(plan -> 2, '{day}', '8')));
+  update campaigns set created_by = who where created_by is null;
+  insert into lead_blocks (key, label, reason) select email, name || ' · ' || company, 'Asked to stop (made up)' from leads where company like '%(DEMO)' and status = 'Not Interested' and email is not null order by id limit 1;
+end $$;
 SQL
 dc exec -T hiring php artisan tinker --execute '
 if (App\Models\Applicant::count() > 0) { echo "applicants already there"; return; }

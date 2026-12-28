@@ -1,0 +1,12 @@
+/* Lead Generation → Campaigns. The rest comes from styles.css (cards, pills, tables) and leads.css. */
+.camp-item { gap: 8px; }
+.camp-item .row-between { flex-wrap: wrap; gap: 8px; }
+.camp-who { min-width: 0; overflow-wrap: anywhere; }
+.camp-who a { color: var(--ink); text-decoration: none; } .camp-who a:hover { text-decoration: underline; }
+.camp-text { overflow-wrap: anywhere; padding: 10px 12px; border-radius: 12px; background: rgba(var(--line), .04); }
+.camp-link { display: block; color: inherit; text-decoration: none; }
+.camp-step { display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 0; border-radius: 14px; background: rgba(var(--line), .04); }
+.form-row.camp-step-top { grid-template-columns: 90px repeat(auto-fit, minmax(150px, 1fr)); align-items: end; }
+.camp-filter { width: auto; max-width: 100%; }
+.camp-item .btn, .camp-nowrap { white-space: nowrap; flex-shrink: 0; }
+.table td.camp-who { min-width: 130px; overflow-wrap: break-word; }

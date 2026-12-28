@@ -89,6 +89,26 @@ try {
   ok(hit.size === 3 && ch2.count === 3 && after.every((l) => (hit.has(l.id) ? l.priority === 'Low' : l.updated_at === all.find((x) => x.id === l.id)?.updated_at)), 'changing every lead that matches changes those, and no other');
 } finally { await L(kern).delete().like('name', `${mk.replace(/[%_]/g, '\\$&')} %`); }
 
+console.log('Campaigns');
+const cn = `E2E ${Date.now()}`, plan = [1, 3].map((d) => ({ day: d, channel: 'email', subject: `Day ${d}`, body: 'Hi {first name}' })), cl = (n, x = {}) => ({ name: `${cn} ${n}`, email: `${n}-${cn.slice(4)}@leads.example`, ...x });
+const rpc = async (sb, fn, args) => { const { data, error } = await sb.rpc(fn, args); assert.ifError(error); return data; };
+try {
+  const { data: made, error: me1 } = await mark.from('campaigns').insert({ name: cn, steps: plan, per_day: 1 }).select().single(); assert.ifError(me1);
+  const { data: who, error: me2 } = await L(mark).insert([cl('one', { priority: 'High' }), cl('two'), cl('three', { email: null })]).select(); assert.ifError(me2);
+  const by = Object.fromEntries(who.map((l) => [l.name.split(' ').pop(), l.id])), mine = async () => (await rpc(mark, 'campaign_today')).filter((r) => r.campaign_id === made.id);
+  const added = await rpc(mark, 'campaign_add', { p_campaign: made.id, p_leads: who.map((l) => l.id) });
+  ok(added.added === 2 && added.no_email === 1 && !(await mine()).length, 'Mark fills a campaign; the lead without an email is left out, and a draft waits');
+  assert.ifError((await mark.from('campaigns').update({ state: 'running' }).eq('id', made.id)).error);
+  const now1 = await mine(); ok(now1.length === 1 && now1[0].lead_id === by.one && now1[0].body === 'Hi {first name}', 'once started, today’s list has the day’s new leads and their message');
+  const twice = await Promise.all([mark, kern].map((sb) => sb.rpc('campaign_step', { p_campaign: made.id, p_lead: by.one, p_step: 1, p_sent: true })));
+  ok(twice.filter((r) => r.error).length === 1 && (await L(kern).select('status').eq('id', by.one).single()).data.status === 'Contacted - Email' && (await kern.from('lead_events').select('activity').eq('lead_id', by.one).eq('activity', 'email')).data.length === 1, 'two people pressing it at the same moment count as one email');
+  assert.ifError((await mark.from('lead_blocks').insert({ key: cl('two').email, label: cn })).error);
+  const spots = await mark.from('campaign_leads').select('lead_id,step,state,reason,leads(name)').eq('campaign_id', made.id); assert.ifError(spots.error);
+  const at = Object.fromEntries(spots.data.map((r) => [r.leads.name.split(' ').pop(), r])); ok(at.one.step === 2 && at.one.state === 'active' && at.two.state === 'stopped' && at.two.reason === 'Do not contact' && !(await mine()).length, 'do not contact stops the other one, and the next email waits for its day');
+  const list = (await rpc(kern, 'campaign_list')).find((c) => c.id === made.id); ok(list.going === 1 && list.stopped === 1 && list.sent === 1, 'the campaign’s numbers add up');
+  ok((await anon.rpc('campaign_list')).error && (await anon.rpc('campaign_today')).error && !(await anon.from('lead_blocks').select('key')).data?.length && (await mark.from('campaign_leads').insert({ campaign_id: made.id, lead_id: by.three })).error, 'signed out, nothing of it can be read, and the rules can’t be gone around');
+} finally { await mark.from('campaigns').delete().eq('name', cn); await mark.from('lead_blocks').delete().eq('label', cn); await L(kern).delete().like('name', `${cn} %`); }
+
 console.log('Server programs');
 const call = async (sb, fn, body = {}) => { const { data, error } = await sb.functions.invoke(fn, { body }); return { data, status: error?.context?.status ?? 200, msg: error?.context ? (await error.context.json().catch(() => ({}))).error : '' }; };
 ok((await call(mark, 'hiring', { path: 'applicants' })).status === 403, 'a head can’t use Applications');

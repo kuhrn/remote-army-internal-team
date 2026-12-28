@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react';
 import { ANY_LEAD, LEAD_NICHES, LEAD_PRIORITIES, LEAD_SOURCES, LEAD_STATUSES, leadsCsv, type LeadDue, type LeadFields, type LeadQuery, type LeadStatus } from '../../lib/leads';
+import { CAMPAIGN_STATES, addedText } from '../../lib/campaigns';
 import { followLink } from '../../lib/hiring';
 import { useApp } from '../../lib/context';
 import { fmtDay, manilaDay, today } from '../../lib/time';
-import { Empty, Modal } from '../ui';
+import { Badge, Empty, Modal } from '../ui';
 import { Loaded, Page, Pager, params, saveFile } from '../hiring/common';
+import { campaignLink } from '../campaigns/common';
 import Board from './Board';
 import ImportLeads from './ImportLeads';
 import LeadForm from './LeadForm';
@@ -30,7 +32,7 @@ function Browse() {
   const counts = useLoad('counts', () => backend.leadCounts());
   const list = useLoad(view === 'board' ? 'board' : JSON.stringify([q, page]), async () => (view === 'board' ? null : backend.leads(q, page)));
   const [text, setText] = useState(q.search);
-  const [open, setOpen] = useState<'add' | 'import' | 'export' | 'bulk' | null>(null);
+  const [open, setOpen] = useState<'add' | 'import' | 'export' | 'bulk' | 'campaign' | null>(null);
   const [busy, setBusy] = useState(false);
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
   const [whole, setWhole] = useState(false); // every lead that matches, not only this page's
@@ -96,6 +98,7 @@ function Browse() {
                 {chosen > 0 && <div className="chips">
                   {all && !whole && d.total > onPage.length && <button className="link small" onClick={() => setWhole(true)}>Select all {many(d.total)}</button>}
                   <button className="link small" onClick={() => { setPicked(new Set()); setWhole(false); }}>Clear</button>
+                  <button className="btn btn-ghost btn-sm" onClick={() => setOpen('campaign')}>Add to campaign…</button>
                   <button className="btn btn-primary btn-sm" onClick={() => setOpen('bulk')}>Assign or change…</button>
                 </div>}
               </div>
@@ -112,7 +115,7 @@ function Browse() {
                         <tr key={l.id} tabIndex={0} onClick={(e) => { if (!(e.target as HTMLElement).closest('a, input, .lead-pick')) go(); }} onKeyDown={(e) => { if (e.target === e.currentTarget && e.key === 'Enter') go(); }}>
                           <td className="lead-pick"><input type="checkbox" aria-label={`Select ${l.name}`} checked={whole || picked.has(l.id)} onChange={() => { const next = new Set(whole ? onPage : picked); if (!next.delete(l.id)) next.add(l.id); setWhole(false); setPicked(next); }} /></td>
                           <td className="lead-name"><strong>{l.name}</strong>{l.company && <div className="muted small">{l.company}</div>}</td>
-                          <td className="nowrap"><LeadBadge s={l.status} /></td>
+                          <td className="nowrap"><LeadBadge s={l.status} />{l.do_not_contact && <div><Badge kind="alert">Do not contact</Badge></div>}</td>
                           <td className="lead-name lead-contact">{l.email && <a href={`mailto:${encodeURIComponent(l.email)}`}>{l.email}</a>}{l.phone && <div className="muted small">{l.phone}</div>}{!l.email && !l.phone && l.links && <span className="muted">Link only</span>}<NoContact l={l} /></td>
                           <td>{l.niche ?? <span className="muted">—</span>}</td>
                           <td className="nowrap">{l.source ?? <span className="muted">—</span>}</td>
@@ -136,6 +139,9 @@ function Browse() {
       {open === 'bulk' && <Bulk n={chosen} onClose={() => setOpen(null)} onSave={async (patch) => {
         if (await run(() => backend.updateLeads(whole ? q : [...picked], patch), (n) => `${many(n)} changed`)) { setOpen(null); refresh(); }
       }} />}
+      {open === 'campaign' && <ToCampaign n={chosen} onClose={() => setOpen(null)} onAdd={async (id) => {
+        if (await run(() => backend.addToCampaign(id, whole ? q : [...picked]), addedText)) { setOpen(null); refresh(); }
+      }} />}
       {open === 'export' && d && (
         <Modal title="Export leads?" onClose={() => setOpen(null)}>
           <div className="stack">
@@ -146,6 +152,26 @@ function Browse() {
         </Modal>
       )}
     </Page>
+  );
+}
+
+function ToCampaign({ n, onClose, onAdd }: { n: number; onClose: () => void; onAdd: (id: string) => Promise<void> }) {
+  const { backend } = useApp();
+  const { data, error } = useLoad('campaigns', () => backend.campaigns());
+  const [id, setId] = useState(''), [busy, setBusy] = useState(false);
+  return (
+    <Modal title={`Add ${many(n)} to a campaign`} onClose={onClose}>
+      <Loaded data={data} error={error}>{(all) => {
+        const open = all.filter((c) => c.state !== 'ended'), now = id || open[0]?.id;
+        return !now ? <div className="stack"><p>There’s no campaign to add them to yet.</p><div className="row-end"><a className="btn btn-primary" href={campaignLink({ view: 'campaigns' })}>Go to Campaigns</a></div></div> : (
+          <form className="stack" onSubmit={async (e) => { e.preventDefault(); setBusy(true); await onAdd(now); setBusy(false); }}>
+            <label>Campaign<select value={now} onChange={(e) => setId(e.target.value)}>{open.map((c) => <option key={c.id} value={c.id}>{c.name} ({CAMPAIGN_STATES[c.state].toLowerCase()})</option>)}</select></label>
+            <p className="muted small">Left out by themselves: people marked do not contact, already in a campaign, who replied or are finished, or have no email when the campaign sends one.</p>
+            <div className="row-end"><button type="button" className="btn btn-ghost" onClick={onClose}>Cancel</button><button className="btn btn-primary" disabled={busy}>{busy ? 'Adding…' : `Add ${many(n)}`}</button></div>
+          </form>
+        );
+      }}</Loaded>
+    </Modal>
   );
 }
 

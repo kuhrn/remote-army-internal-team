@@ -37,6 +37,7 @@ Open http://localhost:5173. With no Supabase keys set, the app runs in **demo mo
    10. `0010_lesson_content.sql`: lets every lesson in the Lesson Plan be edited on the page (adds one column).
    11. `0011_leads.sql`: Lead Generation → Leads, the lead tracker that replaces the Notion list; two new tables, nothing existing changes.
    12. `0012_leads_safer_log.sql`: replaces two functions of the Leads page, so a page left open can't undo a colleague's change; no data changes.
+   13. `0013_campaigns.sql`: Lead Generation → Campaigns; five new tables, and a "do not contact" mark on leads. No existing data changes.
 3. Go to **Project Settings → API**. Copy the **Project URL** and the **anon public** key. Never copy the `service_role` key into this repo or the hosting settings.
 
 ### 2. Sign-in settings
@@ -207,6 +208,17 @@ The Academy tab lists members from the Notion database **VA Academy Members**. N
 - Only Kern and the Lead Generation head can see or change leads. An import or a bulk change is one entry in the activity log.
 - The Lead Generation page and its Targets & KPIs are unchanged; KPIs are still entered by hand.
 
+### 3i. Lead Generation: Campaigns
+
+**Lead Generation → Campaigns** plans follow-ups for leads. It needs migration `0013_campaigns.sql`; there are no secrets and no server program. **The dashboard sends nothing by itself**: it lists who to contact, opens Gmail with the message filled in, and the person marks it as sent.
+
+- **Today**: follow-ups that are due, then new leads up to the campaign's daily number, high priority first. "Mark as sent" appears only after the message was opened or copied.
+- **Campaigns**: a name, new leads a day, and 1 to 10 steps (email, LinkedIn message or call). A new one starts with days 1, 3, 7 and 14. Leads are added from the Leads page: filter, tick, **Add to campaign…**. After the start, steps can be reworded but not added or removed.
+- Follow-ups stop by themselves when the lead is Replied, Qualified, Booked, Closed or Not Interested, or marked **Do not contact**. A person is in one campaign at a time.
+- **Templates**: the five emails approved for 2026, the footer that goes under every email (fill in the business address and how to opt out before sending real emails) and the Gmail account to send from.
+- **Do not contact** is kept by email, so it still works when a lead is deleted or imported again. The database keeps these rules, not only the page.
+- Same access as Leads. KPIs are still entered by hand.
+
 ### 4. Make Kern the admin
 
 1. In Supabase go to **Authentication → Users → Invite user** and enter Kern's email. Click the link in the email.
@@ -333,5 +345,6 @@ tests/*-sync.test.ts      calendar and social sync tests with fake APIs
 tests/academy.test.ts     Academy members (Notion) and enrollees (Google Sheet) tests
 tests/lesson-plan.test.ts VA Academy Lesson Plan data and logic tests
 tests/leads.test.ts       Leads filters, statuses and CSV import/export tests
+tests/campaigns.test.ts   Campaigns messages, Gmail link and saving tests
 tests/hr.test.ts          Human Resource birthdays (Notion) and client directory (Google Sheet) tests
 ```

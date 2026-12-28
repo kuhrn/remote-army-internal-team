@@ -7,6 +7,7 @@ use App\Enums\UserStatus;
 use App\Models\User;
 use App\Services\OutgoingEmailSettings;
 use Closure;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Session\ArraySessionHandler;
@@ -63,11 +64,15 @@ class DashboardActor
         $hasDeveloper = User::where('role', UserRole::DEVELOPER->value)->where('status', UserStatus::ACTIVE->value)->exists();
         $name = trim(rawurldecode((string) $request->header('X-Actor-Name')));
 
-        return User::create([
-            'name' => mb_substr($name !== '' ? $name : $email, 0, 120), 'email' => $email,
-            'password' => Hash::make(Str::random(64)), 'must_change_password' => true,
-            'role' => $hasDeveloper ? UserRole::SUPER_ADMIN : UserRole::DEVELOPER, 'status' => UserStatus::ACTIVE,
-        ]);
+        try {
+            return User::create([
+                'name' => mb_substr($name !== '' ? $name : $email, 0, 120), 'email' => $email,
+                'password' => Hash::make(Str::random(64)), 'must_change_password' => true,
+                'role' => $hasDeveloper ? UserRole::SUPER_ADMIN : UserRole::DEVELOPER, 'status' => UserStatus::ACTIVE,
+            ]);
+        } catch (UniqueConstraintViolationException) { // two first requests at once (two tabs): the other one made the account
+            return User::where('email', $email)->firstOrFail();
+        }
     }
 
     private function toJson(Store $session): Response

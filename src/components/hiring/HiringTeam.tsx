@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { Done, HiringUser, UserList } from '../../lib/hiring';
 import { useApp } from '../../lib/context';
 import { fmtWhen } from '../../lib/time';
@@ -14,11 +14,14 @@ export default function HiringTeam() {
   const [busy, setBusy] = useState(false);
   const { backend, run } = useApp();
   const set = (x: Partial<typeof q>) => setQ((o) => ({ ...o, page: 1, ...x }));
+  const [text, setText] = useState('');
+  // Search once typing pauses, like the Applicants search.
+  useEffect(() => { if (text.trim() === q.search) return; const t = setTimeout(() => set({ search: text.trim() }), 350); return () => clearTimeout(t); }, [text, q.search]);
   return (
     <Page title="Hiring team" text="Dashboard admins are added here by themselves on their first visit. Set each person’s hiring role, or switch someone’s access off.">
       <section className="card glass" aria-label="Hiring team">
         <div className="form-row section-head">
-          <input type="search" aria-label="Search people" placeholder="Search name or email…" value={q.search} onChange={(e) => set({ search: e.target.value })} />
+          <input type="search" aria-label="Search people" placeholder="Search name or email…" value={text} maxLength={160} onChange={(e) => setText(e.target.value)} />
           {data && <>
             <select aria-label="Filter by role" value={q.role} onChange={(e) => set({ role: e.target.value })}><option value="">All roles</option>{data.roles.map((r) => <option key={r.key} value={r.key}>{r.label}</option>)}</select>
             <select aria-label="Filter by status" value={q.status} onChange={(e) => set({ status: e.target.value })}><option value="">Any status</option>{data.statuses.map((r) => <option key={r.key} value={r.key}>{r.label}</option>)}</select>

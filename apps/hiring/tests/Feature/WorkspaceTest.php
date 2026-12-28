@@ -63,6 +63,21 @@ class WorkspaceTest extends TestCase
         $this->call_('GET', 'dashboard')->assertForbidden();
     }
 
+    public function test_two_first_requests_at_once_share_one_account(): void
+    {
+        // The other request gets in between "is there an account?" and "make one".
+        $raced = false;
+        User::creating(function (User $u) use (&$raced) {
+            if (! $raced && $u->email === 'new@example.test') {
+                $raced = true;
+                User::withoutEvents(fn () => User::factory()->create(['email' => 'new@example.test', 'name' => 'New Admin', 'role' => UserRole::SUPER_ADMIN, 'status' => UserStatus::ACTIVE]));
+            }
+        });
+        $this->call_('GET', 'dashboard', as: 'new@example.test')->assertOk();
+        $this->assertTrue($raced);
+        $this->assertSame('New Admin', User::where('email', 'new@example.test')->sole()->name);
+    }
+
     public function test_an_existing_managers_limits_still_apply(): void
     {
         User::factory()->create(['email' => 'manager@example.test', 'role' => UserRole::MANAGER, 'status' => UserStatus::ACTIVE]);
@@ -203,10 +218,10 @@ class WorkspaceTest extends TestCase
         $s = collect($this->call_('GET', 'stages')->json('stages'))->firstWhere('key', 'hired');
         $this->call_('POST', "stages/{$s['id']}/test", ['recipient' => 'me@example.test', 'version' => $s['version']])->assertOk()->assertJsonPath('ok', true);
 
-        $new = ['name' => 'Mia', 'email' => 'mia@example.test', 'role' => 'manager', 'status' => 'active', 'temporary_password' => 'Long-Enough-12', 'temporary_password_confirmation' => 'Long-Enough-12'];
-        $this->call_('POST', 'users', [...$new, 'role' => 'developer'])->assertForbidden(); // Kern is a Super Admin here
-        $this->call_('POST', 'users', $new)->assertOk();
-        $mia = User::where('email', 'mia@example.test')->sole();
+        // Nobody is added by hand: an account appears on a dashboard admin's first visit, and nowhere else.
+        $this->call_('POST', 'users', ['name' => 'Mia', 'email' => 'mia@example.test', 'role' => 'manager', 'status' => 'active', 'temporary_password' => 'Long-Enough-12', 'temporary_password_confirmation' => 'Long-Enough-12'])->assertStatus(405);
+        $this->assertDatabaseMissing('users', ['email' => 'mia@example.test']);
+        $mia = User::factory()->create(['name' => 'Mia', 'email' => 'mia@example.test', 'role' => UserRole::MANAGER, 'status' => UserStatus::ACTIVE]);
         $this->call_('PUT', "users/$mia->id", ['name' => 'Mia R', 'email' => 'mia@example.test', 'role' => 'manager', 'status' => 'inactive'])->assertOk();
         $this->assertNotContains('dev@example.test', array_column($this->call_('GET', 'users')->json('rows'), 'email'));
         $this->call_('DELETE', "users/$mia->id")->assertForbidden();

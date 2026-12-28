@@ -34,7 +34,6 @@ Route::prefix('internal/workspace')->middleware([DashboardActor::class, 'throttl
         Route::put('email', [EmailSettingsController::class, 'update']);
         Route::post('email/test', [EmailSettingsController::class, 'test'])->middleware('throttle:3,1,email-test');
         Route::get('users', [WorkspaceController::class, 'users']);
-        Route::post('users', [UserController::class, 'store']);
         Route::put('users/{user}', [UserController::class, 'update']);
         Route::delete('users/{user}', [UserController::class, 'destroy']);
         Route::get('activity', [WorkspaceController::class, 'activity']);

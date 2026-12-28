@@ -1,15 +1,25 @@
 @extends('layouts.app', ['title' => 'Admin login · Remote Army PH'])
 
+@push('head')
+    <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@500;600;700&display=swap" rel="stylesheet">
+@endpush
+
 @section('body')
-    <main class="auth-body">
-        <div class="auth-layout">
-            <section class="auth-aside"><div class="auth-brand-wrap">@include('partials.co-brand', ['class' => 'auth-brand'])</div><div class="auth-aside-copy"><span class="eyebrow"><span class="eyebrow-dot"></span> Internal workspace</span><h1>Find the people for your next chapter.</h1><p>A focused view of the hiring journey — from first hello to final decision.</p></div><p class="auth-aside-footer">Protected administration workspace<br>Use your assigned administrator account to continue.</p></section>
-            <section class="auth-card"><span class="demo-badge">ADMIN LOGIN</span><h2>Remote Army PH Hiring</h2><p>Remote Army PH hiring team</p>
-                @if (session('success'))<div class="flash-message flash-success" role="status">@include('partials.icon', ['name' => 'check']) <span>{{ session('success') }}</span></div>@endif
-                @if ($errors->any())<div class="alert-errors" role="alert">@foreach ($errors->all() as $error)<p>{{ $error }}</p>@endforeach</div>@endif
-                <form class="auth-form" method="POST" action="{{ route('admin.authenticate') }}">@csrf<div class="field"><label for="email">Email address</label><input id="email" name="email" type="email" value="{{ old('email') }}" autocomplete="username" required></div><div class="field"><label for="password">Password</label><input id="password" name="password" type="password" autocomplete="current-password" required></div><button class="btn btn-primary" type="submit">Sign in @include('partials.icon', ['name' => 'arrow'])</button></form>
-                <a class="auth-back" href="{{ route('home') }}">@include('partials.icon', ['name' => 'arrow']) Back to public site</a>
-            </section>
-        </div>
+    <main class="login-body">
+        <div class="login-bg" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span></div>
+        <section class="login-card">
+            <img class="login-logo" src="{{ asset('images/remote-army-mark.png') }}" alt="Remote Army" width="64" height="64">
+            <h1>Remote Army PH Hiring</h1>
+            <p class="login-muted">Use your assigned administrator account to continue.</p>
+            @if (session('success'))<p class="login-note login-ok" role="status">{{ session('success') }}</p>@endif
+            @if ($errors->any())<div class="login-note login-bad" role="alert">@foreach ($errors->all() as $error)<p>{{ $error }}</p>@endforeach</div>@endif
+            <form class="login-form" method="POST" action="{{ route('admin.authenticate') }}">
+                @csrf
+                <label for="email">Email address<input id="email" name="email" type="email" value="{{ old('email') }}" autocomplete="username" required></label>
+                <label for="password">Password<input id="password" name="password" type="password" autocomplete="current-password" required></label>
+                <button class="login-btn" type="submit">Sign in</button>
+            </form>
+            <a class="login-back" href="{{ route('home') }}">Back to public site</a>
+        </section>
     </main>
 @endsection

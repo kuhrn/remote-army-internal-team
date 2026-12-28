@@ -1,0 +1,89 @@
+import { useEffect, useState, type ReactNode } from 'react';
+import type { FormInfo } from './form';
+import { HOME } from './Shell';
+
+export const REF_KEY = 'ra-application-reference';
+
+export function Landing() {
+  const steps = [
+    ['Submit your application', 'Choose your preferred role, tell us about your experience, and upload your documents.'],
+    ['Our team reviews it', 'We review your background, skills, and availability for the role you selected.'],
+    ['Hear from us if there’s a match', 'We’ll contact you about next steps using the details in your application.'],
+  ];
+  return (
+    <>
+      <section className="ca-hero">
+        <h1>Find your place at <span>Remote Army PH.</span></h1>
+        <p>Tell our hiring team about your experience, preferred role, and availability.</p>
+        <div className="ca-actions"><a className="btn btn-primary" href="/apply">Start your application</a><a className="btn btn-ghost" href="#how-it-works">How it works</a></div>
+      </section>
+      <section className="card glass ca-ready">
+        <h2>Have these ready</h2>
+        <ul><li>Your résumé as a PDF</li><li>A screenshot of your internet speed test</li><li>A 2-minute video of you, uploaded to Google Drive</li></ul>
+        <p className="muted">You’ll also be asked about your experience, skills, availability, and expected rate.</p>
+      </section>
+      <section id="how-it-works" aria-labelledby="how">
+        <h2 id="how">How it works</h2>
+        <ol className="ca-steps">{steps.map(([t, d], i) => <li key={t} className="card glass"><span className="big" aria-hidden="true">{i + 1}</span><h3>{t}</h3><p>{d}</p></li>)}</ol>
+      </section>
+    </>
+  );
+}
+
+export function ThankYou() {
+  const ref = sessionStorage.getItem(REF_KEY);
+  return (
+    <section className="card glass ca-done">
+      <h1>Your application is in.</h1>
+      <p>Thank you for applying to Remote Army PH. Our hiring team will review your experience and contact you if there’s a next step for your application.</p>
+      {ref && <><p className="muted">Your reference number</p><p className="big">{ref}</p><p className="muted">Keep it for future enquiries.</p></>}
+      <a className="btn btn-primary" href={HOME}>Return to careers</a>
+    </section>
+  );
+}
+
+/** The questions and notice come from the hiring app, so there is one place to change them. */
+export function useForm() {
+  const [info, setInfo] = useState<FormInfo | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [turn, setTurn] = useState(0);
+  useEffect(() => {
+    setFailed(false);
+    fetch('/form-api/form').then((r) => { if (!r.ok) throw new Error(); return r.json(); }).then(setInfo, () => setFailed(true));
+  }, [turn]);
+  const wait: ReactNode = failed
+    ? <section className="card glass ca-done" role="alert"><h2>This page couldn’t load</h2><p>Check your internet connection, then try again.</p><button className="btn btn-primary" onClick={() => setTurn((n) => n + 1)}>Try again</button></section>
+    : <div className="skeleton ca-wait" aria-busy="true"><span /><span /><span /></div>;
+  return { info, wait };
+}
+
+export function Privacy() {
+  const { info, wait } = useForm();
+  if (!info) return <>{wait}</>;
+  const p = info.privacy;
+  const list = (items: string[]) => <ul>{items.map((x) => <li key={x}>{x}</li>)}</ul>;
+  return (
+    <article className="card glass ca-notice">
+      <h1>Privacy Notice</h1>
+      <p>{p.form_intro}</p>
+      <p className="muted">Version {p.version}</p>
+      <h2>Who is responsible?</h2>
+      <p><strong>{p.controller_name}</strong> is the organization currently named for this demo application and the hiring application and administration contact.</p><p className="muted">{p.controller_note}</p>
+      <h2>Information we collect</h2><p>Depending on what you provide, this application may collect:</p>{list(p.collected_information)}
+      <h2>How we use it</h2><p>{p.form_processing_summary}</p>{list(p.purposes)}
+      <h2>Recruitment communications</h2>
+      <p>Communications needed to manage an application or interview are operational communications, not marketing. They may include:</p>{list(p.operational_communications)}
+      <p>General updates, announcements, events, programs, community opportunities, and other promotional messages are optional marketing communications. You can decline or withdraw marketing consent without affecting your application, selection, or participation.</p>
+      <h2>Who may access it?</h2><p>Information may be accessed only by people or organizations with a legitimate role in operating the hiring process, including:</p>{list(p.authorized_access)}
+      <p>Personal information is not sold and is not freely shared with unrelated third parties.</p>
+      <h2>Security and retention</h2>
+      <p>Reasonable organizational, physical, and technical safeguards are used to protect personal information. No method of storage or transmission can be promised to be completely secure.</p>
+      <p>Personal information will be retained only for as long as reasonably necessary for the declared application, recruitment, administrative, legal, or operational purposes. The final retention schedule requires production confirmation.</p>
+      <h2>Your privacy rights</h2><p>Subject to applicable conditions and limits under the Data Privacy Act, you may have the right to:</p>{list(p.rights)}
+      <h2>Questions or requests</h2><p>For privacy questions or requests, use the contact below once it has been configured for production:</p><p>{p.contact_label}: <strong>{p.contact_value}</strong></p>
+      <h2>Production review required</h2>
+      <p>This demo is designed with privacy-by-design principles. Before production use, the team should confirm the legal/business identity of the Personal Information Controller, privacy contact details, retention schedule, actual service-provider recipients, final notice wording, and Remote Army PH data-sharing responsibilities.</p>
+      <p><a className="btn btn-ghost" href="/apply">Go to the application</a></p>
+    </article>
+  );
+}

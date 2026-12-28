@@ -13,7 +13,10 @@ return Application::configure(basePath: dirname(__DIR__))
         web: __DIR__.'/../routes/web.php',
         commands: __DIR__.'/../routes/console.php',
         health: '/up',
-        then: fn () => Route::group([], base_path('routes/internal.php')),
+        then: function (): void {
+            Route::group([], base_path('routes/internal.php'));
+            Route::group([], base_path('routes/form.php'));
+        },
     )
     ->withMiddleware(function (Middleware $middleware): void {
         // Dokploy terminates TLS upstream. Trust only the immediate proxy address

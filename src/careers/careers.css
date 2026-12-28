@@ -1,0 +1,52 @@
+/* Public careers pages: the dashboard's glass style (../styles.css) with larger type and one reading column. */
+.careers { max-width: 1080px; margin: 0 auto; padding: 16px 20px 40px; font-size: 16px; min-height: 100vh; display: flex; flex-direction: column; gap: 32px; }
+.careers main { flex: 1; display: flex; flex-direction: column; gap: 40px; }
+.ca-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 14px; border-radius: var(--r-card); }
+.ca-head nav, .ca-foot nav { display: flex; align-items: center; gap: 20px; font-weight: 600; font-size: 14px; }
+.ca-foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px 24px; font-size: 13px; color: var(--muted); }
+.ca-foot nav a:hover, .ca-head nav a:not(.btn):hover { text-decoration: underline; text-underline-offset: 3px; }
+.careers h1 { font-size: clamp(28px, 4.4vw, 40px); letter-spacing: -0.02em; text-wrap: balance; }
+.careers h2 { font-size: 20px; }
+.careers h3 { font-size: 17px; }
+.careers .btn:not(.btn-sm) { padding: 13px 24px; font-size: 15px; }
+.careers .link { font-size: inherit; }
+
+.ca-hero { padding: clamp(32px, 8vw, 88px) 0 0; display: flex; flex-direction: column; gap: 20px; }
+.ca-hero h1 { font-size: clamp(36px, 7vw, 68px); line-height: 1.05; letter-spacing: -0.035em; max-width: 14ch; }
+.ca-hero h1 span { color: var(--accent); }
+.ca-hero p { font-size: 19px; max-width: 44ch; color: var(--ink-2); }
+.ca-actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 8px; }
+.ca-ready { padding: 28px; display: grid; gap: 14px; }
+.careers ul { margin: 0; padding-left: 20px; display: grid; gap: 6px; }
+.ca-steps { list-style: none; padding: 0; margin: 16px 0 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; }
+.ca-steps li { padding: 24px; display: grid; gap: 8px; align-content: start; }
+
+.ca-intro { display: grid; gap: 10px; padding-top: 16px; }
+.ca-intro p { color: var(--ink-2); max-width: 60ch; }
+.ca-form-grid { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 24px; align-items: start; }
+.ca-form-grid section { padding: 28px; scroll-margin-top: 16px; }
+.ca-side { position: sticky; top: 16px; display: grid; gap: 14px; }
+.ca-side ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; font-size: 14px; font-weight: 600; }
+.ca-side li { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.ca-q { display: flex; flex-direction: column; gap: 6px; border: 0; margin: 0; padding: 0; min-width: 0; }
+.ca-q > label, .ca-q > legend { font-size: 15px; font-weight: 600; color: var(--ink); line-height: 1.4; padding: 0; }
+.ca-q .muted { font-size: 14px; }
+.careers input:not([type=checkbox]):not([type=radio]), .careers select, .careers textarea { font-size: 16px; padding: 12px 14px; background: rgba(var(--hl), .62); border-color: rgba(var(--line), .22); }
+.careers [aria-invalid=true]:not([type=checkbox]) { border-color: var(--late-solid); }
+.careers input[type=file]::file-selector-button { font: inherit; font-size: 14px; font-weight: 600; margin-right: 12px; padding: 7px 14px; border-radius: 10px; border: 1px solid rgba(var(--line), .2); background: rgba(var(--hl), .8); color: var(--ink); cursor: pointer; }
+.careers label.check { font-size: 15px; font-weight: 500; line-height: 1.5; align-items: flex-start; gap: 12px; cursor: pointer; }
+.careers label.check input { flex: none; width: 20px; height: 20px; margin: 1px 0 0; accent-color: var(--accent); }
+.ca-choices { display: grid; gap: 12px; padding-top: 6px; }
+.careers .error { font-size: 14px; font-weight: 600; } .careers .error:empty { display: none; }
+.ca-errors { padding: 20px 24px; display: grid; gap: 10px; border-color: rgba(179, 38, 30, .4); } .ca-errors:focus { outline: 2px solid var(--late-solid); }
+.ca-errors a { font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+.ca-trap { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }
+
+.ca-done { padding: clamp(28px, 6vw, 56px); display: grid; gap: 14px; justify-items: start; max-width: 640px; margin: 24px auto; }
+.ca-notice { padding: clamp(24px, 5vw, 48px); display: grid; gap: 14px; max-width: 760px; margin: 0 auto; line-height: 1.65; }
+.ca-notice h2 { margin-top: 18px; }
+.ca-wait { display: grid; gap: 14px; }
+
+@media (max-width: 900px) { .ca-form-grid { grid-template-columns: minmax(0, 1fr); } .ca-side { display: none; } }
+@media (max-width: 560px) { .ca-hide { display: none; } .ca-form-grid section, .ca-ready { padding: 20px; } .ca-form-grid button.btn-primary { width: 100%; } }
+@media (prefers-reduced-motion: no-preference) { html:has(.careers) { scroll-behavior: smooth; } }

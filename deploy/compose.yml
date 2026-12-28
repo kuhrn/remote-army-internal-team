@@ -170,7 +170,6 @@ services:
       FRONTEND_URL: ${HIRING_URL}
       APP_TIMEZONE: Asia/Manila
       TRUSTED_PROXIES: REMOTE_ADDR
-      PRIVACY_NOTICE_VERSION: ${PRIVACY_NOTICE_VERSION}
       LOG_CHANNEL: stderr
       LOG_LEVEL: warning
       DB_CONNECTION: mysql

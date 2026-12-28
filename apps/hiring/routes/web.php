@@ -7,17 +7,14 @@ use App\Http\Controllers\ApplicantController;
 use App\Http\Controllers\ApplicantStatusController;
 use App\Http\Controllers\ApplicantStatusSettingsController;
 use App\Http\Controllers\EmailSettingsController;
-use App\Http\Controllers\ApplicationController;
-use App\Http\Controllers\LandingController;
-use App\Http\Controllers\PrivacyController;
 use App\Http\Controllers\UserController;
 use Illuminate\Support\Facades\Route;
 
-Route::get('/', LandingController::class)->name('home');
-Route::get('/apply', [ApplicationController::class, 'create'])->name('apply');
-Route::post('/apply', [ApplicationController::class, 'store'])->name('apply.store');
-Route::get('/thank-you', [ApplicationController::class, 'thankYou'])->name('thank-you');
-Route::get('/privacy', PrivacyController::class)->name('privacy');
+// The public pages are the repository's front-end (src/careers). The web server answers these addresses before they
+// reach Laravel; the names stay so links and emails can still point to them.
+foreach (['home' => '/', 'apply' => '/apply', 'privacy' => '/privacy'] as $name => $uri) {
+    Route::get($uri, fn () => abort(404, 'The careers pages are served by the front-end (src/careers).'))->name($name);
+}
 
 Route::get('/admin/login', [AdminController::class, 'login'])->name('admin.login');
 Route::post('/admin/login', [AdminController::class, 'authenticate'])

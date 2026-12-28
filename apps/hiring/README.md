@@ -2,7 +2,7 @@
 
 Laravel / Blade / Tailwind application for Remote Army PH recruitment.
 
-The public site provides a simple careers homepage and an application form with 13 configured position groups. The official Remote Army PH logo is stored at `public/images/remote-army-mark.png`. Positions and availability choices are maintained in `config/application.php`.
+The public careers page, application form, thank-you page and privacy notice are in `src/careers` at the top of this repository; this app gives them their questions and receives the applications (`routes/form.php`). There are 13 configured position groups. The official Remote Army PH logo is stored at `public/images/remote-army-mark.png`. Positions and availability choices are maintained in `config/application.php`.
 
 ## Tech stack
 

@@ -5,11 +5,11 @@ One server runs both apps. A web server (Caddy) is the only part open to the int
 | Address | What it is | Data |
 |---|---|---|
 | dashboard.remotearmyph.com | Internal team dashboard (this repo) | PostgreSQL, self-hosted Supabase |
-| hiring.remotearmyph.com | Careers page, application form and hiring workspace (`apps/hiring`) | MySQL, plus applicants' uploads |
+| hiring.remotearmyph.com | Careers page, application form and privacy notice (`src/careers`), with the hiring app behind them (`apps/hiring`) | MySQL, plus applicants' uploads |
 
 The dashboard's **Applications** tab (admins only) is the whole hiring workspace: applicants, stages and emails, email settings, team and activity. The two apps talk inside the server with a shared token. The hiring app keeps the data and the rules; dashboard admins use it with their dashboard login and get a hiring account under the same email on their first visit. The separate hiring login still works.
 
-`apps/hiring` is a copy of `markjandoc05/RA-Hiring-Dashboard` at commit `558684e` (17 December 2026), plus the private connection for the dashboard (`WorkspaceController`, `DashboardActor`). Changes made in one place don't reach the other by themselves.
+`apps/hiring` is a copy of `markjandoc05/RA-Hiring-Dashboard` at commit `558684e` (17 December 2026), plus the private connection for the dashboard (`WorkspaceController`, `DashboardActor`). Its public pages were replaced by `src/careers`, which gets the questions and privacy notice from `/form-api/form` and sends applications to `/form-api/apply`. To change a question or the notice, edit `apps/hiring/config/`. To work on the pages, run `npm run dev` with the local setup running and open `/careers`. Changes made in one place don't reach the other by themselves.
 
 ## On your own computer
 

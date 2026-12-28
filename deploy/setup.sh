@@ -40,7 +40,6 @@ HIRING_URL=$hire_url
 HIRING_SITE=$hire_site
 FUNCTIONS_API_URL=$fn_url
 SECURE_COOKIES=$secure
-PRIVACY_NOTICE_VERSION=2026-09-application-v2
 
 # Email for sign-in links and invites (server: put the Resend API key in SMTP_PASS)
 SMTP_HOST=${smtp[0]}

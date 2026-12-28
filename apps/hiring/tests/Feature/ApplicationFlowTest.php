@@ -27,49 +27,49 @@ class ApplicationFlowTest extends TestCase
     }
 
 
-    public function test_application_page_shows_the_evaluation_sections(): void
+    public function test_the_form_lists_every_question_and_the_privacy_notice(): void
     {
-        $this->get('/apply')->assertOk()
-            ->assertSee('Remote Army Application Form')
-            ->assertSee('20 hrs per week (Part-Time)')
-            ->assertSee('40 hrs per week (Full Time)')
-            ->assertSee('Please Upload your Resume')
-            ->assertSee('What software/tools are you familiar?')
-            ->assertSee('happiest memory of your life')
-            ->assertSee('Read our Privacy Notice')
-            ->assertSee('Lead Generation')->assertSee('Technical VA / IT')
-            ->assertSee('WhatsApp Number')
-            ->assertDontSee('AI experience')->assertDontSee('Core Pioneer');
+        $res = $this->get('/form-api/form')->assertOk();
+        $fields = collect($res->json('fields'))->keyBy('field');
+        $this->assertSame(array_keys(config('recruitment.fields')), $fields->keys()->all());
+        $this->assertSame('WhatsApp Number', $fields['mobile_number']['label']);
+        $this->assertSame(['20_hours', '40_hours'], array_column($fields['weekly_availability']['options'], 'key'));
+        $this->assertContains('Technical VA / IT', array_column($fields['desired_position']['options'], 'label'));
+        $this->assertTrue($fields['resume']['required']);
+        $this->assertFalse($fields['portfolio']['required']);
+        $res->assertJsonPath('privacy.version', config('privacy.version'))
+            ->assertJsonPath('privacy.required_consent_text', config('privacy.required_consent_text'))
+            ->assertJsonPath('privacy.contact_value', 'REQUIRES PRODUCTION CONFIGURATION');
     }
 
-    public function test_privacy_notice_page_is_available_with_production_review_flags(): void
+    public function test_bots_that_fill_the_hidden_field_are_refused_and_floods_are_slowed(): void
     {
-        $this->get('/privacy')
-            ->assertOk()
-            ->assertSee('Privacy Notice')
-            ->assertSee('Information we collect')
-            ->assertSee('Your privacy rights')
-            ->assertSee('REQUIRES PRODUCTION CONFIGURATION')
-            ->assertSee(config('privacy.version'));
+        $this->post('/form-api/apply', [...$this->validPayload(), 'leave_empty' => 'x'])->assertJsonValidationErrors('form');
+        $this->assertDatabaseCount('applicants', 0);
+        Storage::disk('local')->assertDirectoryEmpty('applications');
+        for ($i = 0; $i < 9; $i++) {
+            $this->post('/form-api/apply', [])->assertUnprocessable();
+        }
+        $this->post('/form-api/apply', $this->validPayload())->assertTooManyRequests();
     }
 
     public function test_source_questions_and_uploads_are_required(): void
     {
-        $this->from('/apply')->post('/apply', [
+        $this->post('/form-api/apply', [
             'full_name' => 'Test Applicant', 'email' => 'test@example.com',
             'mobile_number' => '+63 917 000 0000', 'privacy_consent' => '1',
-        ])->assertRedirect('/apply')->assertSessionHasErrors([
+        ])->assertJsonValidationErrors([
             'desired_position', 'work_experience', 'area_of_expertise', 'job_preferences',
             'weekly_availability', 'expected_hourly_rate', 'current_employment',
             'internet_speed', 'resume', 'intro_video_url', 'software_tools', 'happiest_memory',
-        ])->assertSessionDoesntHaveErrors(['portfolio']);
+        ])->assertJsonMissingValidationErrors(['portfolio']);
         Storage::disk('local')->assertDirectoryEmpty('applications');
     }
 
     public function test_valid_application_persists_all_structured_fields(): void
     {
-        $this->post('/apply', $this->validPayload())->assertRedirect('/thank-you')
-            ->assertSessionHas('application_id', 'RA-'.now()->year.'-00001');
+        $this->post('/form-api/apply', $this->validPayload())->assertCreated()
+            ->assertJsonPath('reference', 'RA-'.now()->year.'-00001');
         $this->assertDatabaseHas('applicants', [
             'reference_number' => 'RA-'.now()->year.'-00001',
             'email' => 'structured@example.com', 'desired_position' => 'general_va',
@@ -99,8 +99,8 @@ class ApplicationFlowTest extends TestCase
         Mail::fake();
         config()->set('application.receipt_email_enabled', true);
 
-        $this->post('/apply', $this->validPayload())
-            ->assertRedirect('/thank-you');
+        $this->post('/form-api/apply', $this->validPayload())
+            ->assertCreated();
 
         Mail::assertSent(ApplicationReceived::class, function (ApplicationReceived $mail): bool {
             return $mail->hasTo('structured@example.com')
@@ -116,8 +116,8 @@ class ApplicationFlowTest extends TestCase
             ->andThrow(new \RuntimeException('SMTP unavailable'));
         config()->set('application.receipt_email_enabled', true);
 
-        $this->post('/apply', $this->validPayload())
-            ->assertRedirect('/thank-you');
+        $this->post('/form-api/apply', $this->validPayload())
+            ->assertCreated();
 
         $this->assertDatabaseHas('applicants', [
             'email' => 'structured@example.com',
@@ -127,8 +127,8 @@ class ApplicationFlowTest extends TestCase
 
     public function test_reference_numbers_are_unique_and_database_generated(): void
     {
-        $this->post('/apply', $this->validPayload())->assertRedirect('/thank-you');
-        $this->post('/apply', [...$this->validPayload(), 'email' => 'second@example.com'])->assertRedirect('/thank-you');
+        $this->post('/form-api/apply', $this->validPayload())->assertCreated();
+        $this->post('/form-api/apply', [...$this->validPayload(), 'email' => 'second@example.com'])->assertCreated();
 
         $references = Applicant::query()->orderBy('id')->pluck('reference_number')->all();
 
@@ -141,11 +141,10 @@ class ApplicationFlowTest extends TestCase
 
     public function test_duplicate_email_is_rejected_with_a_friendly_message(): void
     {
-        $this->post('/apply', $this->validPayload())->assertRedirect('/thank-you');
+        $this->post('/form-api/apply', $this->validPayload())->assertCreated();
 
-        $this->from('/apply')->post('/apply', [...$this->validPayload(), 'email' => '  STRUCTURED@EXAMPLE.COM '])
-            ->assertRedirect('/apply')
-            ->assertSessionHasErrors(['email' => 'An application using this email address has already been submitted.']);
+        $this->post('/form-api/apply', [...$this->validPayload(), 'email' => '  STRUCTURED@EXAMPLE.COM '])
+            ->assertJsonValidationErrors(['email' => 'An application using this email address has already been submitted.']);
 
         $this->assertDatabaseCount('applicants', 1);
     }
@@ -155,13 +154,12 @@ class ApplicationFlowTest extends TestCase
         $payload = $this->validPayload();
         unset($payload['privacy_consent']);
 
-        $this->from('/apply')->post('/apply', $payload)
-            ->assertRedirect('/apply')
-            ->assertSessionHasErrors('privacy_consent');
+        $this->post('/form-api/apply', $payload)
+            ->assertJsonValidationErrors('privacy_consent');
 
         $payload = $this->validPayload();
         unset($payload['marketing_consent']);
-        $this->post('/apply', $payload)->assertRedirect('/thank-you');
+        $this->post('/form-api/apply', $payload)->assertCreated();
 
         $applicant = Applicant::query()->firstOrFail();
         $this->assertTrue($applicant->privacy_consent);
@@ -176,8 +174,8 @@ class ApplicationFlowTest extends TestCase
         $payload['weekly_availability'] = '31_40';
         $payload['desired_position'] = 'invented-position';
         $payload['resume'] = UploadedFile::fake()->create('resume.txt', 1, 'text/plain');
-        $this->from('/apply')->post('/apply', $payload)->assertRedirect('/apply')
-            ->assertSessionHasErrors(['weekly_availability', 'desired_position', 'resume']);
+        $this->post('/form-api/apply', $payload)
+            ->assertJsonValidationErrors(['weekly_availability', 'desired_position', 'resume']);
     }
 
     private function admin(): User
@@ -587,7 +585,7 @@ class ApplicationFlowTest extends TestCase
         $payload = $this->validPayload();
         $payload['resume'] = UploadedFile::fake()->create('resume.pdf', 10241, 'application/pdf');
         $payload['internet_speed'] = UploadedFile::fake()->create('speed.txt', 1, 'text/plain');
-        $this->post('/apply', $payload)->assertSessionHasErrors(['resume', 'internet_speed']);
+        $this->post('/form-api/apply', $payload)->assertJsonValidationErrors(['resume', 'internet_speed']);
         $this->assertDatabaseCount('applicants', 0);
         $this->assertSame([], Storage::disk('local')->allFiles());
     }
@@ -596,7 +594,7 @@ class ApplicationFlowTest extends TestCase
     {
         $payload = $this->validPayload();
         $payload['portfolio'] = UploadedFile::fake()->createWithContent('portfolio.pdf', "%PDF-1.4\n%%EOF");
-        $this->post('/apply', $payload)->assertRedirect('/thank-you');
+        $this->post('/form-api/apply', $payload)->assertCreated();
         $applicant = Applicant::firstOrFail();
         $old = $applicant->attachments;
         $url = route('admin.applicants.attachments', [$applicant->reference_number, 'resume']);
@@ -622,7 +620,7 @@ class ApplicationFlowTest extends TestCase
         $this->mock(\App\Services\ApplicantRepository::class, function ($mock) {
             $mock->shouldReceive('create')->once()->andThrow(new \RuntimeException('Simulated database failure'));
         });
-        $this->post('/apply', $this->validPayload())->assertStatus(500);
+        $this->post('/form-api/apply', $this->validPayload())->assertStatus(500);
         $this->assertSame([], Storage::disk('local')->allFiles());
     }
 
@@ -634,25 +632,25 @@ class ApplicationFlowTest extends TestCase
 
     public function test_application_form_asks_for_a_viewable_google_drive_video_link(): void
     {
-        $this->get('/apply')->assertOk()
-            ->assertSee('2-Minute Video (Google Drive link)')
-            ->assertSee('Anyone with the link can view')
-            ->assertSee('name="intro_video_url"', false);
+        $video = collect($this->get('/form-api/form')->assertOk()->json('fields'))->firstWhere('field', 'intro_video_url');
+        $this->assertSame('2-Minute Video (Google Drive link)', $video['label']);
+        $this->assertStringContainsString('Anyone with the link can view', $video['help']);
+        $this->assertSame(['drive.google.com', 'docs.google.com'], $video['hosts']);
     }
 
     public function test_video_link_must_be_a_google_drive_https_link(): void
     {
         foreach (['not a link', 'example.com/video.mp4', 'ftp://drive.google.com/file/d/abc', 'https://example.com/video.mp4', 'https://drive.google.com.evil.test/file/d/abc'] as $link) {
-            $this->from('/apply')->post('/apply', ['intro_video_url' => $link] + $this->validPayload())
-                ->assertRedirect('/apply')->assertSessionHasErrors(['intro_video_url']);
+            $this->post('/form-api/apply', ['intro_video_url' => $link] + $this->validPayload())
+                ->assertJsonValidationErrors(['intro_video_url']);
         }
         $this->assertDatabaseCount('applicants', 0);
     }
 
     public function test_video_link_is_saved_and_shown_to_reviewers_as_a_link(): void
     {
-        $this->post('/apply', ['intro_video_url' => '  https://drive.google.com/file/d/1AbCdEfGhIjKlMnOp/view?usp=sharing  '] + $this->validPayload())
-            ->assertRedirect('/thank-you');
+        $this->post('/form-api/apply', ['intro_video_url' => '  https://drive.google.com/file/d/1AbCdEfGhIjKlMnOp/view?usp=sharing  '] + $this->validPayload())
+            ->assertCreated();
         $applicant = Applicant::query()->firstOrFail();
         $this->assertSame('https://drive.google.com/file/d/1AbCdEfGhIjKlMnOp/view?usp=sharing', $applicant->intro_video_url);
 
@@ -665,14 +663,13 @@ class ApplicationFlowTest extends TestCase
     public function test_video_link_pasted_without_https_is_accepted_and_saved_with_https(): void
     {
         foreach (['drive.google.com/file/d/abc1/view?usp=sharing', 'http://drive.google.com/file/d/abc2/view'] as $index => $link) {
-            $this->post('/apply', ['intro_video_url' => $link, 'email' => "bare{$index}@example.com"] + $this->validPayload())
-                ->assertRedirect('/thank-you');
+            $this->post('/form-api/apply', ['intro_video_url' => $link, 'email' => "bare{$index}@example.com"] + $this->validPayload())
+                ->assertCreated();
         }
         $this->assertSame(
             ['https://drive.google.com/file/d/abc1/view?usp=sharing', 'https://drive.google.com/file/d/abc2/view'],
             Applicant::query()->orderBy('id')->pluck('intro_video_url')->all()
         );
-        $this->get('/apply')->assertSee('inputmode="url"', false)->assertDontSee('type="url"', false);
     }
 
     private function validPayload(): array

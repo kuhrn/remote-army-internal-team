@@ -1,7 +1,8 @@
 # CLAUDE.md
 
 Remote Army PH Hiring: Laravel 12 + Blade + Tailwind 4 (Vite) recruitment app.
-Public careers page and application form; internal admin workspace at `/admin`
+Receives applications from the public careers pages (`../../src/careers`, through
+`routes/form.php`); internal admin workspace at `/admin`
 for reviewing applicants, statuses, notes, email notifications, and CSV export.
 
 Read before larger changes: `PRODUCT.md` (scope and open decisions),

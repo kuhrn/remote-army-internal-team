@@ -5,27 +5,41 @@ namespace App\Http\Controllers;
 use App\Http\Requests\StoreApplicantRequest;
 use App\Mail\ApplicationReceived;
 use App\Models\Applicant;
-use App\Services\ApplicantRepository;
 use App\Services\ApplicantAttachments;
-use Illuminate\Support\Arr;
+use App\Services\ApplicantRepository;
 use Illuminate\Database\UniqueConstraintViolationException;
-use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
-use Illuminate\View\View;
+use Illuminate\Validation\ValidationException;
 use Throwable;
 
+/**
+ * The public application form, as data. The pages people see are in the repository's front-end (src/careers).
+ * Questions, limits and notice wording come from config/recruitment.php, application.php and privacy.php.
+ */
 class ApplicationController extends Controller
 {
-    public function create(): View
+    public function form(): JsonResponse
     {
-        return view('apply', [
-            'formOptions' => config('application.options'),
-        ]);
+        return response()->json([
+            'fields' => collect(config('recruitment.fields'))->map(fn ($d, $field) => [
+                'field' => $field, 'label' => $d['label'], 'type' => $d['type'], 'required' => $d['required'], 'max' => $d['max'] ?? null,
+                'help' => $d['help'] ?? null, 'placeholder' => $d['placeholder'] ?? null, 'autocomplete' => $d['autocomplete'] ?? null,
+                'accept' => $d['accept'] ?? null, 'formats' => $d['formats'] ?? null, 'hosts' => $d['hosts'] ?? null,
+                'options' => isset($d['options']) ? collect(config('application.options.'.$d['options']))->map(fn ($label, $key) => ['key' => $key, 'label' => $label])->values() : null,
+            ])->values(),
+            'privacy' => config('privacy'),
+        ])->header('Cache-Control', 'no-cache');
     }
 
-    public function store(StoreApplicantRequest $request, ApplicantRepository $applicants, ApplicantAttachments $files): RedirectResponse
+    public function store(StoreApplicantRequest $request, ApplicantRepository $applicants, ApplicantAttachments $files): JsonResponse
     {
+        // People never see this field; form-filling bots tick everything.
+        if ($request->filled('leave_empty')) {
+            throw ValidationException::withMessages(['form' => 'Your application could not be sent. Please reload the page and try again.']);
+        }
         $validated = Arr::except($request->validated(), ApplicantAttachments::FIELDS);
         $attachments = $files->store($request);
         $validated['attachments'] = $attachments;
@@ -40,9 +54,7 @@ class ApplicationController extends Controller
         } catch (Throwable $exception) {
             $files->delete($attachments);
             if ($exception instanceof UniqueConstraintViolationException && str_contains(strtolower($exception->getMessage()), 'email')) {
-                return back()
-                    ->withInput()
-                    ->withErrors(['email' => 'An application using this email address has already been submitted.']);
+                throw ValidationException::withMessages(['email' => 'An application using this email address has already been submitted.']);
             }
 
             throw $exception;
@@ -50,7 +62,7 @@ class ApplicationController extends Controller
 
         $this->sendApplicationReceipt($applicant);
 
-        return redirect()->route('thank-you')->with('application_id', $applicant->reference_number);
+        return response()->json(['reference' => $applicant->reference_number], 201);
     }
 
     private function sendApplicationReceipt(Applicant $applicant): void
@@ -63,17 +75,10 @@ class ApplicationController extends Controller
             Mail::to($applicant->email)->send(new ApplicationReceived($applicant));
         } catch (Throwable $exception) {
             Log::warning('Applicant receipt email failed.', [
-                'route' => 'apply.store',
+                'route' => 'form.store',
                 'reference_number' => $applicant->reference_number,
                 'exception' => get_class($exception),
             ]);
         }
-    }
-
-    public function thankYou(): View
-    {
-        return view('thank-you', [
-            'applicationId' => session('application_id'),
-        ]);
     }
 }

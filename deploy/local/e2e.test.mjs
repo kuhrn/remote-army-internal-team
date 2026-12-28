@@ -97,7 +97,21 @@ ok((await hire({ path: 'users' })).rows.some((x) => x.me) && (await hire({ path:
 ok((await call(kern, 'hiring', { path: '../../admin/users' })).status === 400, 'nothing outside the workspace can be reached');
 
 console.log('Hiring app');
-ok((await fetch(`${HIRE}/`)).ok && (await fetch(`${HIRE}/apply`)).ok, 'careers page and application form open');
+for (const p of ['/', '/apply', '/thank-you', '/privacy']) { const r = await fetch(HIRE + p), h = await r.text(); assert.ok(r.ok && h.includes('Careers · Remote Army PH') && !h.includes('Internal Team'), p); }
+ok(true, 'the careers page, form, thank-you page and privacy notice open, without the dashboard');
+const info = await (await fetch(`${HIRE}/form-api/form`)).json(); ok(info.fields.length >= 16 && /v3$/.test(info.privacy.version), 'the form gets its questions and the current privacy notice');
+const mailbox = `e2e-${Date.now()}@remotearmy.test`, answers = () => {
+  const f = new FormData();
+  for (const x of info.fields) f.set(x.field, x.type === 'file' ? (x.accept === '.pdf' || !x.accept ? new Blob(['%PDF-1.4\n%%EOF'], { type: 'application/pdf' }) : new Blob([Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aWQAAAABJRU5ErkJggg==', 'base64')], { type: 'image/png' }))
+    : x.options ? x.options[0].key : x.type === 'email' ? mailbox : x.type === 'url' ? 'https://drive.google.com/file/d/1/view' : 'E2E answer', ...(x.type === 'file' ? [x.accept === '.pdf' || !x.accept ? 'a.pdf' : 'a.png'] : []));
+  f.set('full_name', 'E2E Applicant'); f.set('privacy_consent', '1'); return f;
+};
+const send = (body) => fetch(`${HIRE}/form-api/apply`, { method: 'POST', body });
+const blank = await send(new FormData()); ok(blank.status === 422 && (await blank.json()).errors.resume, 'an empty application is refused, question by question');
+const sentIn = await send(answers()), { reference } = await sentIn.json(); ok(sentIn.status === 201 && /^RA-\d{4}-\d{5}$/.test(reference), 'a complete application is accepted with a reference number');
+const again = await send(answers()); ok(again.status === 422 && (await again.json()).errors.email, 'the same email can’t apply twice');
+const inBox = await hire({ path: `applicants/${reference}` }); ok(inBox.name === 'E2E Applicant' && inBox.consent.version === info.privacy.version && inBox.answers.filter((x) => x.file).length === 3, 'it shows up in Applications with its files and consent');
+await hire({ path: `applicants/${reference}`, method: 'DELETE' }); ok((await call(kern, 'hiring', { path: `applicants/${reference}` })).status === 404, 'and an admin can delete it');
 const adm = await fetch(`${HIRE}/admin/dashboard`, { redirect: 'manual' }); ok(adm.status === 302 && adm.headers.get('location') === `${HIRE}/admin/login`, 'the hiring workspace asks for a login');
 ok((await fetch(`${HIRE}/internal/workspace/dashboard`, { headers: { Authorization: `Bearer ${env.HIRING_API_TOKEN}` } })).status === 404, 'the private connection can’t be reached from outside');
 console.log(`\nAll ${passed} end-to-end checks passed.`); process.exit(0);

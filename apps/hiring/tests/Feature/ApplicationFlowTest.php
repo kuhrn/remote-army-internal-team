@@ -672,6 +672,15 @@ class ApplicationFlowTest extends TestCase
         );
     }
 
+    public function test_line_breaks_count_once_towards_an_answers_limit(): void
+    {
+        $answer = str_repeat(str_repeat('x', 49)."\n", 40);
+        $answer = substr($answer, 0, -1).'x'; // exactly 2,000 characters
+        $this->post('/form-api/apply', ['area_of_expertise' => str_replace("\n", "\r\n", $answer)] + $this->validPayload())->assertCreated();
+        $this->assertSame($answer, Applicant::query()->firstOrFail()->area_of_expertise);
+        $this->post('/form-api/apply', ['area_of_expertise' => $answer.'x', 'email' => 'long@example.com'] + $this->validPayload())->assertJsonValidationErrors(['area_of_expertise']);
+    }
+
     private function validPayload(): array
     {
         return [

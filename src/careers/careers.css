@@ -32,10 +32,13 @@
 .ca-q > label, .ca-q > legend { font-size: 15px; font-weight: 600; color: var(--ink); line-height: 1.4; padding: 0; }
 .ca-q .muted { font-size: 14px; }
 .careers input:not([type=checkbox]):not([type=radio]), .careers select, .careers textarea { font-size: 16px; padding: 12px 14px; background: rgba(var(--hl), .62); border-color: rgba(var(--line), .22); }
-.careers [aria-invalid=true]:not([type=checkbox]) { border-color: var(--late-solid); }
+.careers .ca-q :is(input, select, textarea):focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(var(--olive-rgb), .3); }
+.careers :is(input[type=checkbox], input[type=radio], a, button):focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.careers .ca-q [aria-invalid=true]:not([type=checkbox]) { border-color: var(--late-solid); }
 .careers input[type=file]::file-selector-button { font: inherit; font-size: 14px; font-weight: 600; margin-right: 12px; padding: 7px 14px; border-radius: 10px; border: 1px solid rgba(var(--line), .2); background: rgba(var(--hl), .8); color: var(--ink); cursor: pointer; }
 .careers label.check { font-size: 15px; font-weight: 500; line-height: 1.5; align-items: flex-start; gap: 12px; cursor: pointer; }
 .careers label.check input { flex: none; width: 20px; height: 20px; margin: 1px 0 0; accent-color: var(--accent); }
+.ca-file { font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
 .ca-choices { display: grid; gap: 12px; padding-top: 6px; }
 .careers .error { font-size: 14px; font-weight: 600; } .careers .error:empty { display: none; }
 .ca-errors { padding: 20px 24px; display: grid; gap: 10px; border-color: rgba(179, 38, 30, .4); } .ca-errors:focus { outline: 2px solid var(--late-solid); }

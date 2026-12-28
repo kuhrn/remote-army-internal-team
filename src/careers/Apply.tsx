@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { MAX_FILE, check, checkField, fullLink, groups, type Errors, type Field, type FormInfo, type Values } from './form';
-import { REF_KEY, useForm } from './Pages';
+import { useForm } from './Pages';
 
 const DRAFT = 'ra-application-draft';
+// Some browsers block storage. The form then works the same, only without keeping a draft.
 const readDraft = (): Values => { try { return JSON.parse(sessionStorage.getItem(DRAFT) ?? '{}'); } catch { return {}; } };
+const saveDraft = (v: Values | null) => { try { if (v) sessionStorage.setItem(DRAFT, JSON.stringify(v)); else sessionStorage.removeItem(DRAFT); } catch { /* blocked */ } };
 
 export default function Apply() {
   const { info, wait } = useForm();
@@ -22,15 +24,18 @@ function Form({ info }: { info: FormInfo }) {
   const [consent, setConsent] = useState(false);
   const [news, setNews] = useState(false);
   const [errors, setErrors] = useState<Errors>({});
+  const [listed, setListed] = useState<string[]>([]); // what the last try found; stays put while it's being fixed, so the page doesn't jump
   const [problem, setProblem] = useState('');
+  const [tries, setTries] = useState(0); // failed tries: only these move the cursor to the summary, never typing
   const [sent, setSent] = useState<number | null>(null); // % uploaded while sending
   const trap = useRef<HTMLInputElement>(null);
   const summary = useRef<HTMLDivElement>(null);
-  useEffect(() => { sessionStorage.setItem(DRAFT, JSON.stringify(v)); }, [v]);
-  useEffect(() => { if (Object.keys(errors).length && sent === null) summary.current?.focus(); }, [errors, sent]);
+  useEffect(() => saveDraft(v), [v]);
+  useEffect(() => { if (tries) summary.current?.focus(); }, [tries]);
+  const fail = (found: Errors, message = '') => { setSent(null); setErrors(found); setListed(Object.keys(found)); setProblem(message); setTries((n) => n + 1); };
 
   const recheck = (f: Field, value?: string, file?: File) => setErrors((e) => {
-    if (!(f.field in e)) return e; // only once it has been marked
+    if (!(f.field in e) && !listed.includes(f.field)) return e; // only once it has been marked
     const m = checkField(f, value, file), next = { ...e }; if (m) next[f.field] = m; else delete next[f.field]; return next;
   });
   const set = (f: Field, x: string) => { setV((o) => ({ ...o, [f.field]: x })); recheck(f, x); };
@@ -41,10 +46,10 @@ function Form({ info }: { info: FormInfo }) {
   };
 
   const submit = (e: React.FormEvent) => {
-    e.preventDefault(); setProblem('');
+    e.preventDefault();
     const found = check(parts.flatMap((g) => g.fields), v, files, consent); // in page order
-    setErrors(found);
-    if (Object.keys(found).length) { summary.current?.focus(); return; }
+    if (Object.keys(found).length) { fail(found); return; }
+    setListed([]); setProblem('');
     const body = new FormData();
     for (const f of info.fields) {
       if (f.type === 'file') { const x = files[f.field]; if (x) body.set(f.field, x); }
@@ -53,19 +58,19 @@ function Form({ info }: { info: FormInfo }) {
     body.set('privacy_consent', '1'); if (news) body.set('marketing_consent', '1');
     if (trap.current?.value) body.set('leave_empty', trap.current.value);
     const x = new XMLHttpRequest(); // fetch can't report upload progress, and files can be 30 MB
-    const stop = (m: string) => { setSent(null); setProblem(m); requestAnimationFrame(() => summary.current?.focus()); };
+    const stop = (m: string) => fail({}, m);
     x.upload.onprogress = (p) => p.lengthComputable && setSent(Math.round((p.loaded / p.total) * 100));
-    x.onerror = () => stop('Your application didn’t reach us. Check your internet connection and send it again. Your answers are still here.');
+    x.onerror = () => stop('Your application didn’t reach us. Check your internet connection and send it again. If that doesn’t help, choose your files again. Your answers are still here.');
     x.onload = () => {
       let r: { reference?: string; errors?: Record<string, string[]> } = {};
       try { r = JSON.parse(x.responseText); } catch { /* not JSON */ }
       if (x.status === 201 && r.reference) {
-        sessionStorage.setItem(REF_KEY, r.reference); sessionStorage.removeItem(DRAFT);
-        window.location.assign('/thank-you'); return;
+        saveDraft(null);
+        window.location.replace(`/thank-you#${r.reference}`); return; // replace: Back must not reopen the sent form
       }
       if (x.status === 422 && r.errors) {
         const { form, ...rest } = r.errors;
-        setSent(null); setErrors(Object.fromEntries(Object.entries(rest).map(([k, m]) => [k, m[0]]))); if (form) stop(form[0]); return;
+        fail(Object.fromEntries(Object.entries(rest).map(([k, m]) => [k, m[0]])), form?.[0]); return;
       }
       stop(x.status === 413 ? 'Your files are too large together. Each one must be 10 MB or smaller.'
         : x.status === 429 ? 'That was several tries in a row. Wait a minute, then send it again. Your answers are still here.'
@@ -76,16 +81,16 @@ function Form({ info }: { info: FormInfo }) {
 
   const answered = (f: Field) => (f.type === 'file' ? !!files[f.field] : !!v[f.field]?.trim());
   const labels = new Map(info.fields.map((f) => [f.field, f.label]));
-  const bad = Object.keys(errors);
+  const left = listed.filter((k) => errors[k]).length;
   const slug = (t: string) => t.toLowerCase().replace(/[^a-z]+/g, '-');
 
   return (
     <div className="ca-form-grid">
       <form className="stack-lg" onSubmit={submit} noValidate aria-busy={sent !== null}>
-        <div ref={summary} tabIndex={-1} role="alert" className={bad.length || problem ? 'card glass ca-errors' : 'sr-only'}>
+        <div ref={summary} tabIndex={-1} role="group" aria-label="What to fix" className={listed.length || problem ? 'card glass ca-errors' : 'sr-only'}>
           {problem && <p>{problem}</p>}
-          {bad.length > 0 && <><h2>{bad.length === 1 ? 'One answer needs a look' : `${bad.length} answers need a look`}</h2>
-            <ul>{bad.map((k) => <li key={k}><a href={`#q-${k}`} onClick={(e) => { e.preventDefault(); const q = document.getElementById(`q-${k}`); q?.scrollIntoView({ block: 'center' }); q?.querySelector<HTMLElement>('input, select, textarea')?.focus({ preventScroll: true }); }}>{labels.get(k) ?? 'Your consent'}</a>: {errors[k]}</li>)}</ul></>}
+          {listed.length > 0 && <><h2>{left === 0 ? 'All fixed. You can submit now.' : left === 1 ? 'One answer needs a look' : `${left} answers need a look`}</h2>
+            <ul>{listed.map((k) => <li key={k}><a href={`#q-${k}`} onClick={(e) => { e.preventDefault(); const q = document.getElementById(`q-${k}`); q?.scrollIntoView({ block: 'center' }); q?.querySelector<HTMLElement>('input, select, textarea')?.focus({ preventScroll: true }); }}>{labels.get(k) ?? 'Your consent'}</a>: {errors[k] ?? 'Fixed.'}</li>)}</ul></>}
         </div>
         {parts.map((g) => (
           <section key={g.title} id={slug(g.title)} className="card glass stack-lg" aria-labelledby={`h-${slug(g.title)}`}>
@@ -134,7 +139,7 @@ function Question({ f, value, file, error, set, pick }: { f: Field; value: strin
       <label htmlFor={id}>{f.label}{star}</label>{help}
       {f.type === 'select' ? <select {...common} onChange={(e) => set(e.target.value)}><option value="">Choose one</option>{f.options?.map((o) => <option key={o.key} value={o.key}>{o.label}</option>)}</select>
         : f.type === 'textarea' ? <textarea {...common} rows={4} onChange={(e) => set(e.target.value)} />
-        : f.type === 'file' ? <><input id={id} type="file" accept={f.accept || undefined} {...about} onChange={(e) => pick(e.target.files?.[0])} /><p className="muted">{f.formats}, {MAX_FILE / 1024 / 1024} MB at most.{file && !error && ` ${(file.size / 1024 / 1024).toFixed(1)} MB chosen.`}</p></>
+        : f.type === 'file' ? <><input id={id} type="file" accept={f.accept || undefined} {...about} onChange={(e) => pick(e.target.files?.[0])} /><p className="muted">{f.formats}, {MAX_FILE / 1024 / 1024} MB at most.</p>{file && <p className="ca-file">Chosen: {file.name}</p>}</>
         : <input {...common} type={f.type === 'url' ? 'text' : f.type} inputMode={f.type === 'url' ? 'url' : undefined} autoCapitalize={f.type === 'url' ? 'off' : undefined} onChange={(e) => set(e.target.value)} />}
       {err}
     </div>

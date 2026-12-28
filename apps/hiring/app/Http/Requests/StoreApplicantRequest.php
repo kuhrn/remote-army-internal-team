@@ -63,6 +63,8 @@ class StoreApplicantRequest extends FormRequest
 
     protected function prepareForValidation(): void
     {
+        // Browsers send each line break as two characters; count it as one, as the person typing sees it.
+        $this->merge(collect($this->only(array_keys(config('recruitment.fields'))))->filter(fn ($value) => is_string($value))->map(fn ($value) => str_replace("\r\n", "\n", $value))->all());
         $this->merge(['email' => strtolower(trim((string) $this->input('email')))]);
         if (is_string($this->input('intro_video_url'))) {
             // Applicants sometimes paste the link without "https://"; add it rather than reject the form.

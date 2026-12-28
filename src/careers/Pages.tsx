@@ -2,9 +2,9 @@ import { useEffect, useState, type ReactNode } from 'react';
 import type { FormInfo } from './form';
 import { HOME } from './Shell';
 
-export const REF_KEY = 'ra-application-reference';
-
 export function Landing() {
+  // The section doesn't exist yet when the browser looks for it, so go there once it does.
+  useEffect(() => { if (window.location.hash) document.getElementById(window.location.hash.slice(1))?.scrollIntoView({ behavior: 'instant' }); }, []);
   const steps = [
     ['Submit your application', 'Choose your preferred role, tell us about your experience, and upload your documents.'],
     ['Our team reviews it', 'We review your background, skills, and availability for the role you selected.'],
@@ -31,12 +31,21 @@ export function Landing() {
 }
 
 export function ThankYou() {
-  const ref = sessionStorage.getItem(REF_KEY);
+  const ref = /^#(RA-\d{4}-\d{5,})$/.exec(window.location.hash)?.[1];
+  if (!ref) {
+    return (
+      <section className="card glass ca-done">
+        <h1>No application to show</h1>
+        <p>This page shows your reference number right after you apply.</p>
+        <a className="btn btn-primary" href="/apply">Start your application</a>
+      </section>
+    );
+  }
   return (
     <section className="card glass ca-done">
       <h1>Your application is in.</h1>
       <p>Thank you for applying to Remote Army PH. Our hiring team will review your experience and contact you if there’s a next step for your application.</p>
-      {ref && <><p className="muted">Your reference number</p><p className="big">{ref}</p><p className="muted">Keep it for future enquiries.</p></>}
+      <p className="muted">Your reference number</p><p className="big">{ref}</p><p className="muted">Keep it for future enquiries.</p>
       <a className="btn btn-primary" href={HOME}>Return to careers</a>
     </section>
   );

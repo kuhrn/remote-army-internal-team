@@ -8,6 +8,6 @@ import { Shell } from './Shell';
 
 // The public careers site. A separate page from the dashboard: visitors never download the dashboard's code.
 const path = window.location.pathname.replace(/\/+$/, '');
-const [title, page] = path === '/apply' ? ['Application Form', <Apply />] : path === '/thank-you' ? ['Application received', <ThankYou />] : path === '/privacy' ? ['Privacy Notice', <Privacy />] : ['Careers', <Landing />];
+const [title, page] = path === '/apply' ? ['Application Form', <Apply />] : path === '/thank-you' ? ['Your application', <ThankYou />] : path === '/privacy' ? ['Privacy Notice', <Privacy />] : ['Careers', <Landing />];
 document.title = `${title} · Remote Army PH`;
 createRoot(document.getElementById('root')!).render(<StrictMode><Shell>{page}</Shell></StrictMode>);

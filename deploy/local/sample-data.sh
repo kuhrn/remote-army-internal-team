@@ -23,9 +23,9 @@ insert into tasks (department_id, title, assigned_to, due_date)
   select h.department_id, t.title, h.user_id, public.today_manila() + t.d from department_heads h join departments d on d.id = h.department_id
   join (values ('marketing','Draft January newsletter',2),('academy-coaching','Mock interview batch 5',1),('lead-generation','Follow up warm replies',0)) t(slug, title, d) on t.slug = d.slug
   where not exists (select 1 from tasks x where x.title = t.title);
--- Made-up leads (.example addresses can't exist), only while the list is empty.
+-- Made-up leads, marked DEMO (.example addresses can't exist), only while the list is empty.
 insert into leads (name, company, email, phone, links, country, niche, source, priority, status, notes, first_contact, next_follow_up, owner, created_at)
-  select f || ' ' || l, c, case when i % 13 <> 5 then lower(f) || i || '@' || regexp_replace(lower(c), '[^a-z]', '', 'g') || '.example' end, case when i % 13 <> 5 and i % 2 = 0 then '+1 555 0' || 100 + i % 100 end,
+  select f || ' ' || l, c || ' (DEMO)', case when i % 13 <> 5 then lower(f) || i || '@' || regexp_replace(lower(c), '[^a-z]', '', 'g') || '.example' end, case when i % 13 <> 5 and i % 2 = 0 then '+1 555 0' || 100 + i % 100 end,
     case when i % 13 <> 5 and i % 3 = 0 then 'https://www.linkedin.com/in/sample-' || i end, (array['United States','Australia','Canada','United Kingdom'])[1 + i % 4],
     (array['Marketing Agency','Accounting / Bookkeeping Firms','Real Estate','Healthcare','Legal','SaaS / Software','Coaches / Consultants','Other'])[1 + i % 8], (array['LinkedIn','Search','Website','Referral','Cold Outreach'])[1 + i % 5],
     case when i % 4 = 0 then (array['High','Medium','Low'])[1 + i / 4 % 3] end, s, case when i % 5 = 0 then 'Made-up lead for trying the page.' end,

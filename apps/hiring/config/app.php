@@ -9,6 +9,8 @@ return [
     'debug' => (bool) env('APP_DEBUG', false),
     'url' => env('APP_URL', 'http://localhost'),
     'frontend_url' => env('FRONTEND_URL', env('APP_URL', 'http://localhost')),
+    // Where the team signs in when this app runs behind the internal team dashboard. Set, it replaces /admin/login.
+    'team_login_url' => env('TEAM_LOGIN_URL'),
     'asset_url' => env('ASSET_URL'),
     'timezone' => env('APP_TIMEZONE', 'Asia/Manila'),
     'locale' => env('APP_LOCALE', 'en'),

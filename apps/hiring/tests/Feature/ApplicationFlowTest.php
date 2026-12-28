@@ -699,4 +699,15 @@ class ApplicationFlowTest extends TestCase
             'privacy_consent' => '1', 'marketing_consent' => '1',
         ];
     }
+
+    public function test_the_login_page_hands_over_to_the_dashboard_when_one_is_set(): void
+    {
+        $admin = $this->admin();
+        config(['app.team_login_url' => 'https://team.example.test/#applications']);
+
+        $this->get('/admin/login')->assertRedirect('https://team.example.test/#applications');
+        $this->get('/admin/dashboard')->assertRedirect('/admin/login');
+        $this->post('/admin/login', ['email' => $admin->email, 'password' => 'password'])->assertNotFound();
+        $this->assertGuest();
+    }
 }

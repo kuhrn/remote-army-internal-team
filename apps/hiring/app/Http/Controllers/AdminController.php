@@ -15,13 +15,20 @@ use Illuminate\View\View;
 
 class AdminController extends Controller
 {
-    public function login(): View
+    public function login(): View|RedirectResponse
     {
+        // Behind the internal team dashboard there is one login: the dashboard's.
+        if ($teamLogin = config('app.team_login_url')) {
+            return redirect()->away($teamLogin);
+        }
+
         return view('admin.login');
     }
 
     public function authenticate(Request $request, ActivityLogger $activityLogger): RedirectResponse
     {
+        abort_if((bool) config('app.team_login_url'), 404);
+
         $credentials = $request->validate([
             'email' => ['required', 'email'],
             'password' => ['required', 'string'],

@@ -65,7 +65,7 @@
 		header Cache-Control "public, max-age=31536000, immutable"
 		file_server
 	}
-	# Everything else is the hiring app: the form's connection (/form-api) and the separate hiring login (/admin).
+	# Everything else is the hiring app: the form's connection (/form-api) and its /admin address, which sends the team to the dashboard's sign-in.
 	handle {
 		request_body {
 			max_size 36MB

@@ -7,7 +7,7 @@ One server runs both apps. A web server (Caddy) is the only part open to the int
 | dashboard.remotearmyph.com | Internal team dashboard (this repo) | PostgreSQL, self-hosted Supabase |
 | hiring.remotearmyph.com | Careers page, application form and privacy notice (`src/careers`), with the hiring app behind them (`apps/hiring`) | MySQL, plus applicants' uploads |
 
-The dashboard's **Applications** tab (admins only) is the whole hiring workspace: applicants, stages and emails, email settings, team and activity. The two apps talk inside the server with a shared token. The hiring app keeps the data and the rules; dashboard admins use it with their dashboard login and get a hiring account under the same email on their first visit. The separate hiring login still works.
+The dashboard's **Applications** tab (admins only) is the whole hiring workspace: applicants, stages and emails, email settings, team and activity. The two apps talk inside the server with a shared token. The hiring app keeps the data and the rules; dashboard admins use it with their dashboard login and get a hiring account under the same email on their first visit. There is no separate hiring login: `/admin/login` on the hiring address sends people to the dashboard's sign-in.
 
 `apps/hiring` is a copy of `markjandoc05/RA-Hiring-Dashboard` at commit `558684e` (17 December 2026), plus the private connection for the dashboard (`WorkspaceController`, `DashboardActor`). Its public pages were replaced by `src/careers`, which gets the questions and privacy notice from `/form-api/form` and sends applications to `/form-api/apply`. To change a question or the notice, edit `apps/hiring/config/`. To work on the pages, run `npm run dev` with the local setup running and open `/careers`. Changes made in one place don't reach the other by themselves.
 
@@ -22,7 +22,7 @@ deploy/local/sample-data.sh      # made-up people, tasks and applicants
 deploy/test.sh e2e               # every test, plus a check of the running system
 ```
 
-Dashboard http://localhost:8080 (sign in as `kern@remotearmy.test`), hiring http://localhost:8081, and every email at http://localhost:8025. Nothing is sent to real people. For a hiring login: `deploy/make-hiring-admin.sh you@remotearmy.test "Your Name"`.
+Dashboard http://localhost:8080 (sign in as `kern@remotearmy.test`), hiring http://localhost:8081, and every email at http://localhost:8025. Nothing is sent to real people.
 
 Stop with `docker compose -p remote-army-local stop`. For a quick look without Docker, `npm run dev` still runs the demo.
 
@@ -49,7 +49,6 @@ Do Staging first, then the same steps for Live. Each needs its own KVM 2 with Ub
    ```bash
    deploy/up.sh
    deploy/make-admin.sh kern@remotearmyph.com "Kern Muñoz"
-   deploy/make-hiring-admin.sh you@remotearmyph.com "Your Name"
    deploy/health.sh
    ```
 6. **Backups and alerts:** set up an rclone remote (Cloudflare R2) and put it in `BACKUP_REMOTE`; put an UptimeRobot heartbeat address in `HEALTH_PING_URL`. Also add an ordinary UptimeRobot check on both websites.
@@ -71,5 +70,5 @@ The copy starts empty. Real applicants stay where they are until someone deliber
 | `backup.sh` | One encrypted file with both databases and the uploads; keeps 30 days |
 | `restore.sh` | Replaces all data with a backup, after you type RESTORE |
 | `health.sh` | Lists what works and what doesn't |
-| `make-admin.sh`, `make-hiring-admin.sh` | First logins |
+| `make-admin.sh` | First login |
 | `test.sh` | Every test for both apps |

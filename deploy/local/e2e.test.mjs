@@ -113,5 +113,6 @@ const again = await send(answers()); ok(again.status === 422 && (await again.jso
 const inBox = await hire({ path: `applicants/${reference}` }); ok(inBox.name === 'E2E Applicant' && inBox.consent.version === info.privacy.version && inBox.answers.filter((x) => x.file).length === 3, 'it shows up in Applications with its files and consent');
 await hire({ path: `applicants/${reference}`, method: 'DELETE' }); ok((await call(kern, 'hiring', { path: `applicants/${reference}` })).status === 404, 'and an admin can delete it');
 const adm = await fetch(`${HIRE}/admin/dashboard`, { redirect: 'manual' }); ok(adm.status === 302 && adm.headers.get('location') === `${HIRE}/admin/login`, 'the hiring workspace asks for a login');
+const teamLogin = await fetch(`${HIRE}/admin/login`, { redirect: 'manual' }); ok(teamLogin.status === 302 && teamLogin.headers.get('location') === `${env.DASHBOARD_URL}/#applications`, 'and that login is the dashboard’s');
 ok((await fetch(`${HIRE}/internal/workspace/dashboard`, { headers: { Authorization: `Bearer ${env.HIRING_API_TOKEN}` } })).status === 404, 'the private connection can’t be reached from outside');
 console.log(`\nAll ${passed} end-to-end checks passed.`); process.exit(0);

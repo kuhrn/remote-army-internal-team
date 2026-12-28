@@ -168,6 +168,7 @@ services:
       APP_DEBUG: "false"
       APP_URL: ${HIRING_URL}
       FRONTEND_URL: ${HIRING_URL}
+      TEAM_LOGIN_URL: ${DASHBOARD_URL}/#applications
       APP_TIMEZONE: Asia/Manila
       TRUSTED_PROXIES: REMOTE_ADDR
       LOG_CHANNEL: stderr

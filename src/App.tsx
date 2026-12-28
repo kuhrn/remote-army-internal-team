@@ -195,7 +195,7 @@ export default function App() {
               if (!subs.length) return link;
               // Subpages stay hidden until the pointer is over the main page's link (or keyboard focus reaches it).
               return (
-                <div key={t.key} className="side-group">
+                <div key={t.key} className={`side-group ${t.key === 'applications' && active?.startsWith('applications') ? 'is-open' : ''}`}>
                   {link}
                   <div className="side-subs"><div>{subs.map((x) => <SideLink key={x.key} t={x} active={x.key === active} mini={mini} />)}</div></div>
                 </div>

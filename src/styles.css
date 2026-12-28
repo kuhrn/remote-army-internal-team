@@ -590,6 +590,9 @@ input[type=range] { flex: 1; padding: 0; border: 0; background: transparent; box
 .side-group:hover .side-subs, .side-group:has(:focus-visible) .side-subs { grid-template-rows: 1fr; opacity: 1; }
 .side-subs .side-link { visibility: hidden; transition: visibility 0s .2s, background-color .15s, color .15s; }
 .side-group:hover .side-subs .side-link, .side-group:has(:focus-visible) .side-subs .side-link { visibility: visible; transition-delay: 0s; }
+/* Applications: once clicked, its subpages stay open while you are in that section. */
+.side-group.is-open .side-subs { grid-template-rows: 1fr; opacity: 1; }
+.side-group.is-open .side-subs .side-link { visibility: visible; transition-delay: 0s; }
 /* Phones: the bar runs sideways and there's no hover, so subpages show after their main page. */
 @media (max-width: 760px) {
   .side-group, .side-subs > div { flex-direction: row; }

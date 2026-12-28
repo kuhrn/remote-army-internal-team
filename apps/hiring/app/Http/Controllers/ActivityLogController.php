@@ -37,7 +37,7 @@ class ActivityLogController extends Controller
             })
             ->when($event !== '', fn ($query) => $query->where('event', $event))
             ->when($this->validDate($date), fn ($query) => $query->whereDate('created_at', $date))
-            ->latest('created_at')
+            ->latest('created_at')->latest('id') // entries saved in the same second keep their order
             ->paginate(30)
             ->withQueryString();
 

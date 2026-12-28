@@ -7,11 +7,14 @@ import { EmailPreview, Loaded, StageBadge, link, said, saveFile, useHiring } fro
 
 const DELIVERY = { sent: ['done', 'Sent'], pending: ['muted', 'Pending'], sending: ['progress', 'Sending'], failed: ['alert', 'Failed'] } as const;
 
+const FILES: Record<string, string> = { resume: 'Résumé / CV', internet_speed: 'Internet speed', portfolio: 'Portfolio' };
+
 /** One application: answers, files, notes, status changes with their emails. */
 export default function Applicant({ reference }: { reference: string }) {
   const { backend, run } = useApp();
   const { data, error, reload } = useHiring<ApplicantDetail>(`applicants/${reference}`);
-  const [status, setStatus] = useState('');
+  const [picked, setPicked] = useState<string | null>(null);
+  const status = picked ?? (data?.statuses.some((s) => s.key === data.status.key) ? data.status.key : ''); // starts on the current stage
   const [preview, setPreview] = useState<StatusPreview | null>(null);
   const [retry, setRetry] = useState<StatusEmail | null>(null);
   const [open, setOpen] = useState<'edit' | 'delete' | null>(null);
@@ -48,7 +51,7 @@ export default function Applicant({ reference }: { reference: string }) {
             <Section title="Change status">
               <form className="form-row" onSubmit={(e) => { e.preventDefault(); review(); }}>
                 <label>New status
-                  <select value={status} onChange={(e) => setStatus(e.target.value)}>
+                  <select value={status} onChange={(e) => setPicked(e.target.value)}>
                     <option value="">Choose a status</option>{d.statuses.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
                   </select>
                 </label>
@@ -79,6 +82,11 @@ export default function Applicant({ reference }: { reference: string }) {
                   <a className="btn btn-ghost btn-sm" href={`mailto:${d.email}`}>{d.email}</a>
                 </div>
               </Section>
+              <Section title="Supporting files">
+                <div className="stack">
+                  {d.answers.filter((a) => a.type === 'file').map((a) => <div key={a.field} className="row-between small"><span className="muted">{FILES[a.field] ?? a.label}</span>{file(a) ?? <span className="muted">Not provided</span>}</div>)}
+                </div>
+              </Section>
               <Section title="Internal notes" action={<Badge kind="muted">Admins only</Badge>}>
                 <div className="stack">
                   {d.can.update && (
@@ -98,6 +106,7 @@ export default function Applicant({ reference }: { reference: string }) {
                       <p>{c.recipient}</p>
                       <div className="muted small">{c.actor} · {fmtWhen(c.created_at)}{c.sent_at && ` · sent ${fmtWhen(c.sent_at)}`}</div>
                       <details><summary className="small muted">Read the message</summary><p><strong>{c.subject}</strong></p><EmailPreview design={c} body={c.message} /></details>
+                      {c.delivery === 'sending' && <p className="muted small">Delivery is being processed. If this doesn’t change, check whether the applicant got it before trying again.</p>}
                       {c.can_retry && d.can.update && <button className="link small" onClick={() => setRetry(c)}>Review &amp; send again</button>}
                     </div>
                   ))}
@@ -114,7 +123,7 @@ export default function Applicant({ reference }: { reference: string }) {
             </div>
           </div>
           {preview && <ConfirmStatus name={d.name} reference={d.reference} p={preview} busy={busy} onClose={() => setPreview(null)} onConfirm={async (message) => {
-            if (await act(() => backend.hiring({ path: `applicants/${reference}/status`, method: 'POST', data: { confirmation: preview.confirmation, confirm_send: true, message } }))) { setPreview(null); setStatus(''); }
+            if (await act(() => backend.hiring({ path: `applicants/${reference}/status`, method: 'POST', data: { confirmation: preview.confirmation, confirm_send: true, message } }))) { setPreview(null); setPicked(null); }
           }} />}
           {retry && (
             <ConfirmRetry name={d.name} reference={d.reference} c={retry} ready={d.mail_ready} busy={busy} onClose={() => setRetry(null)} onConfirm={async () => {
@@ -200,7 +209,7 @@ function Edit({ d, busy, onClose, onSave }: { d: ApplicantDetail; busy: boolean;
         {d.answers.map((a) => {
           const common = { name: a.field, required: a.required, maxLength: a.max ?? undefined, defaultValue: a.value ?? '' };
           return (
-            <label key={a.field}>{a.label}{a.required && ' *'}
+            <label key={a.field}>{a.label}{a.required && ' *'}{a.help && <span className="muted small">{a.help}</span>}
               {a.type === 'file' ? (
                 <><input type="file" name={a.field} accept={a.accept || undefined} onChange={(e) => { const x = e.target.files?.[0]; setBig(x && x.size > 10 * 1024 * 1024 ? `${x.name} is larger than 10 MB.` : ''); }} />
                   <span className="muted small">{a.file ? `Current: ${a.file.name}. Choose a file only to replace it.` : 'Nothing uploaded.'} 10 MB at most.</span></>

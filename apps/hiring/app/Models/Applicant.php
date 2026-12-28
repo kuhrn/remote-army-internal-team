@@ -91,6 +91,6 @@ class Applicant extends Model
 
     public function notes(): HasMany
     {
-        return $this->hasMany(ApplicantNote::class)->latest();
+        return $this->hasMany(ApplicantNote::class)->latest()->latest('id');
     }
 }

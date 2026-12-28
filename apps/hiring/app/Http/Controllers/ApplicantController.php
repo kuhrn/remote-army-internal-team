@@ -89,7 +89,9 @@ class ApplicantController extends Controller
                         array_merge([$applicant->reference_number], collect(config('recruitment.fields'))->map(function ($definition, $field) use ($applicant) {
                             if ($definition['type'] === 'file') {
                                 return isset(($applicant->attachments ?? [])[$field])
-                                    ? route('admin.applicants.attachments', [$applicant->reference_number, $field]) : '';
+                                    ? (($team = config('app.team_login_url')) // behind the dashboard, files open from the applicant's page there
+                                        ? $team.'/applicants?ref='.$applicant->reference_number
+                                        : route('admin.applicants.attachments', [$applicant->reference_number, $field])) : '';
                             }
                             $value = $applicant->getAttribute($field);
                             return isset($definition['options'])

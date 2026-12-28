@@ -81,7 +81,7 @@ class WorkspaceController extends Controller
                     'max' => $def['max'] ?? null, 'accept' => $def['accept'] ?? null, 'help' => $def['help'] ?? null,
                 ];
             })->values(),
-            'referral' => $a->referral_source === 'other' && filled($a->referral_source_other) ? $a->referral_source_other : $option('referral_sources', $a->referral_source),
+            'referral' => $a->referral_source === 'other' && filled($a->referral_source_other) ? $option('referral_sources', 'other').' — '.$a->referral_source_other : $option('referral_sources', $a->referral_source),
             'consent' => [
                 'privacy' => $a->privacy_consent, 'privacy_at' => $a->privacy_consent_at?->toIso8601String(), 'version' => $a->privacy_notice_version,
                 'marketing' => $a->marketing_consent, 'marketing_at' => $a->marketing_consent_at?->toIso8601String(),

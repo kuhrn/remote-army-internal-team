@@ -142,6 +142,8 @@ class WorkspaceTest extends TestCase
         $csv = $this->call_('POST', 'export', ['confirm_export' => true])->assertOk()->streamedContent();
         $this->assertStringContainsString('New Name', $csv);
         $this->assertStringContainsString("https://hiring.example.test/admin/applications/$ref/attachments/resume", $csv);
+        config(['app.team_login_url' => 'https://team.example.test/#applications']); // behind the dashboard: no separate login to download from
+        $this->assertStringContainsString("https://team.example.test/#applications/applicants?ref=$ref", $this->call_('POST', 'export', ['confirm_export' => true])->streamedContent());
 
         $this->call_('DELETE', "applicants/$ref")->assertOk();
         $this->assertModelMissing($a);

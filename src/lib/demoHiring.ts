@@ -1,13 +1,16 @@
 // Demo mode for the Applications tab: made-up applicants, kept in memory until the page reloads. No email is sent.
 import type { Profile } from './types';
 import type { ActivityList, Answer, ApplicantDetail, ApplicantRow, Choice, Done, EmailSettings, HiringRequest, HiringUser, Stage, StageSettings } from './hiring';
-import { fillSample } from './hiring';
+import { emailLinks, fillSample } from './hiring';
 
 const POSITIONS: Choice[] = [['general_va', 'General VA'], ['lead_generation', 'Lead Generation'], ['graphic_design', 'Graphic Design'], ['social_media', 'Social Media']].map(([key, label]) => ({ key, label }));
 const HOURS: Choice[] = [{ key: '20_hours', label: '20 hrs per week (Part-Time)' }, { key: '40_hours', label: '40 hrs per week (Full Time)' }];
 const TONES = [['amber', 'Amber', '#77510e'], ['red', 'Rose', '#913c3c'], ['blue', 'Blue', '#285c85'], ['green', 'Green', '#17613e'], ['purple', 'Purple', '#645087'], ['olive', 'Olive', '#4b5524'], ['gray', 'Gray', '#4e5851']].map(([key, label, color]) => ({ key, label, color }));
 const ago = (days: number) => new Date(Date.now() - days * 864e5).toISOString();
 const ok = (message: string, attention = false): Done => ({ ok: true, message, attention });
+
+const filler = (a: ApplicantRow, s: Stage) => (t: string | null) => fillSample(t ?? '', s.label).replaceAll('Alex Santos', a.name).replaceAll('RA-2026-00001', a.reference);
+const design = (s: StageSettings, fill: (t: string | null) => string) => ({ heading: fill(s.email_heading), footer: fill(s.email_footer), color: TONES.find((t) => t.key === s.tone)?.color ?? '', links: emailLinks(s.message_template).map(fill) });
 
 interface Db { applicants: (ApplicantDetail & { positionKey: string; hoursKey: string })[]; stages: StageSettings[]; email: EmailSettings; users: HiringUser[]; log: ActivityList['rows']; previews: Map<string, { ref: string; status: string }>; n: number }
 let db: Db | null = null;
@@ -77,13 +80,13 @@ export function demoHiring(r: HiringRequest | FormData, me: Profile): unknown {
     if (sub === 'emails') return ok('Demo mode never sends email. The message stays pending.', true);
     if (sub === 'status' && m === 'GET') {
       const s = stage(String(q.status)), key = String(d.n++); d.previews.set(key, { ref: a.reference, status: s.key });
-      const fill = (t: string | null) => fillSample(t ?? '', s.label).replaceAll('Alex Santos', a.name).replaceAll('RA-2026-00001', a.reference);
-      return { confirmation: key, to: a.email, subject: fill(s.subject_template), message: fill(s.message_template), heading: fill(s.email_heading), footer: fill(s.email_footer), color: TONES.find((t) => t.key === s.tone)?.color ?? '', status: badge(s), mail_ready: false };
+      const fill = filler(a, s);
+      return { confirmation: key, to: a.email, subject: fill(s.subject_template), message: fill(s.message_template), ...design(s, fill), status: badge(s), mail_ready: false };
     }
     if (sub === 'status') {
       const p = d.previews.get(String(body.confirmation)); if (!p || p.ref !== a.reference) throw new Error('This confirmation has expired. Review the message again.');
-      d.previews.delete(String(body.confirmation)); const s = badge(stage(p.status));
-      a.status = s; a.changes.unshift({ id: d.n++, status: s, delivery: 'pending', recipient: a.email, subject: `Remote Army PH — ${s.label} (${a.reference})`, message: String(body.message), actor: me.full_name, created_at: new Date().toISOString(), sent_at: null, attempts: 0, can_retry: true });
+      d.previews.delete(String(body.confirmation)); const st = stage(p.status), s = badge(st);
+      a.status = s; a.changes.unshift({ ...design(st, filler(a, st)), id: d.n++, status: s, delivery: 'pending', recipient: a.email, subject: `Remote Army PH — ${s.label} (${a.reference})`, message: String(body.message), actor: me.full_name, created_at: new Date().toISOString(), sent_at: null, attempts: 0, can_retry: true });
       log('Applicant status changed', a.name, `Status: ${s.label}`); return ok('Status saved. Demo mode never sends email, so the message stays pending.', true);
     }
     return { ...a, statuses: d.stages.filter((s) => s.enabled).map(badge) };

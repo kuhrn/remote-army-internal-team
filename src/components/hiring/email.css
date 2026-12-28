@@ -1,0 +1,10 @@
+/* The applicant email shown inside the dashboard. Same look as apps/hiring/resources/views/partials/status-email.blade.php; always light, like the email. */
+.hiring-email { padding: 24px; border: 1px solid #d9e5dc; border-top: 3px solid #4b5524; border-radius: 8px; background: #fff; color: #202719; font: 14px/1.7 Arial, sans-serif; overflow-wrap: anywhere; }
+.hiring-email-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 24px; }
+.hiring-email-head h3 { margin: 0; font: 700 20px/1.4 Arial, sans-serif; min-width: 0; }
+.hiring-email-head img { flex: none; }
+.hiring-email a { color: #185abc; font-weight: 600; text-decoration: underline; }
+.hiring-email-foot { margin-top: 24px; padding-top: 18px; border-top: 1px solid #d9e5dc; color: #626958; font-size: 12px; }
+.hiring-email textarea { display: block; width: 100%; min-height: 220px; field-sizing: content; padding: 12px 14px; border: 1px dashed #b8c4a4; border-radius: 6px; background: #fbfcf8; color: inherit; font: inherit; }
+.hiring-email textarea:focus { outline: 2px solid #4b5524; outline-offset: 2px; border-style: solid; background: #fff; box-shadow: none; }
+@media (max-width: 600px) { .hiring-email { padding: 18px; } }

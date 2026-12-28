@@ -17,7 +17,9 @@ export interface Answer {
   field: string; label: string; type: 'text' | 'email' | 'tel' | 'url' | 'textarea' | 'select' | 'radio' | 'file'; value: string | null; text: string | null;
   file: { name: string; size: number } | null; options: Choice[] | null; required: boolean; max: number | null; accept: string | null; help: string | null;
 }
-export interface StatusEmail {
+/** The email around its message, as the hiring app sends it (resources/views/partials/status-email.blade.php). links: the ones that become clickable. */
+export interface EmailDesign { heading: string; footer: string; color: string; links: string[] }
+export interface StatusEmail extends EmailDesign {
   id: number; status: Stage; delivery: 'pending' | 'sending' | 'sent' | 'failed'; recipient: string; subject: string; message: string; actor: string;
   created_at: string; sent_at: string | null; attempts: number; can_retry: boolean;
 }
@@ -25,7 +27,7 @@ export interface ApplicantDetail extends ApplicantRow {
   answers: Answer[]; referral: string | null; changes: StatusEmail[]; notes: { id: number; note: string; author: string; created_at: string }[]; statuses: Stage[]; mail_ready: boolean;
   consent: { privacy: boolean; privacy_at: string | null; version: string | null; marketing: boolean; marketing_at: string | null }; can: { update: boolean; delete: boolean };
 }
-export interface StatusPreview { confirmation: string; to: string; subject: string; message: string; heading: string; footer: string; color: string; status: Stage; mail_ready: boolean }
+export interface StatusPreview extends EmailDesign { confirmation: string; to: string; subject: string; message: string; status: Stage; mail_ready: boolean }
 export interface StageSettings extends Stage {
   id: number; enabled: boolean; is_default: boolean; sort_order: number; email_heading: string; email_footer: string | null; subject_template: string; message_template: string; count: number; version: string;
 }
@@ -45,4 +47,20 @@ export interface Done { ok: boolean; message: string; attention?: boolean }
 export const fillSample = (text: string, status: string) => {
   const sample: Record<string, string> = { applicant_name: 'Alex Santos', reference: 'RA-2026-00001', status: status || 'Status name', position: 'General VA', company: 'Remote Army PH' };
   return text.replace(/\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g, (all, k: string) => sample[k] ?? all);
+};
+
+const LINKS = /\[([^\]\r\n]+)\]\((https?:\/\/[^\s<>()"']+)\)/gu;
+const valid = (url: string) => { try { return !!new URL(url); } catch { return false; } };
+/** The links written in a template. */
+export const emailLinks = (template: string): string[] => template.match(LINKS) ?? [];
+/** Splits a message into text and [Title](https://…) links, by the hiring app's rule (ApplicantEmailContent). Only links in `allowed` count; without it, all do. */
+export const emailParts = (text: string, allowed?: string[]) => {
+  const parts: { text: string; url?: string }[] = []; let at = 0;
+  for (const m of text.matchAll(LINKS)) {
+    if ((allowed && !allowed.includes(m[0])) || !valid(m[2])) continue;
+    if (m.index > at) parts.push({ text: text.slice(at, m.index) });
+    parts.push({ text: m[1], url: m[2] }); at = m.index + m[0].length;
+  }
+  if (at < text.length) parts.push({ text: text.slice(at) });
+  return parts;
 };

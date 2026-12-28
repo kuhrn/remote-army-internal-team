@@ -108,6 +108,21 @@ class ApplicationFlowTest extends TestCase
         });
     }
 
+    public function test_application_receipt_email_can_really_be_built(): void
+    {
+        // Mail::fake() never builds the message, so a broken template would pass the test above.
+        config(['mail.default' => 'array', 'application.receipt_email_enabled' => true]);
+
+        $this->post('/form-api/apply', $this->validPayload())->assertCreated();
+
+        $sent = app('mailer')->getSymfonyTransport()->messages();
+        $this->assertCount(1, $sent);
+        $email = $sent[0]->getOriginalMessage();
+        $this->assertSame('Remote Army PH Application Received', $email->getSubject());
+        $this->assertStringContainsString('RA-'.now()->year.'-00001', $email->getHtmlBody());
+        $this->assertStringContainsString('We received your application successfully.', $email->getTextBody());
+    }
+
     public function test_application_is_saved_when_receipt_email_fails(): void
     {
         Mail::shouldReceive('to')

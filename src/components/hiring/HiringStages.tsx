@@ -2,7 +2,7 @@ import { useRef, useState } from 'react';
 import { fillSample, type Done, type StageList, type StageSettings } from '../../lib/hiring';
 import { useApp } from '../../lib/context';
 import { Badge, Modal } from '../ui';
-import { Loaded, Page, StageBadge, link, said, useHiring } from './common';
+import { EmailPreview, Loaded, Page, StageBadge, link, said, useHiring } from './common';
 
 const NEW: Omit<StageSettings, 'id' | 'key' | 'count' | 'version'> = {
   label: '', tone: 'olive', enabled: true, is_default: false, sort_order: 70, email_heading: 'Remote Army PH', email_footer: '', subject_template: '{{company}} — {{status}} ({{reference}})',
@@ -94,7 +94,7 @@ function Editor({ list, stage, onClose, onSaved }: { list: StageList; stage: Sta
         <div className="chips"><span className="muted small">Insert:</span>{list.tokens.map((t) => <button key={t} type="button" className="chip" onMouseDown={(e) => e.preventDefault()} onClick={() => insert(t)}>{t.replace('_', ' ')}</button>)}</div>
         <p className="muted small">For a clickable link write [Link title](https://example.com). Saving never sends an email.</p>
         <details><summary className="small muted">Preview with a sample applicant</summary>
-          <div className="report"><p className="muted small">Subject: {s(v.subject_template)}</p><h3 style={{ color }}>{s(v.email_heading)}</h3><p className="pre">{s(v.message_template)}</p>{v.email_footer && <p className="muted small pre">{s(v.email_footer)}</p>}</div>
+          <div className="stack"><p className="muted small">Subject: {s(v.subject_template)}</p><EmailPreview design={{ heading: s(v.email_heading), footer: s(v.email_footer), color: color ?? '' }} body={s(v.message_template)} /></div>
         </details>
         {stage && <details><summary className="small muted">Send a test email</summary>
           <div className="stack">

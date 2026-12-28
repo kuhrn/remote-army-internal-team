@@ -27,7 +27,7 @@ class ApplicationReceived extends Mailable
     public function content(): Content
     {
         return new Content(
-            view: 'emails.application-received',
+            markdown: 'emails.application-received', // the template uses Laravel's mail:: blocks, which view: can't load
         );
     }
 

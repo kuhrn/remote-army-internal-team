@@ -87,6 +87,7 @@ class WorkspaceController extends Controller
                 'marketing' => $a->marketing_consent, 'marketing_at' => $a->marketing_consent_at?->toIso8601String(),
             ],
             'changes' => $a->statusChanges->map(fn (ApplicantStatusChange $c) => [
+                ...$this->design($c->presentation ?? []),
                 'id' => $c->id, 'status' => ['key' => $c->to_status, 'label' => $c->presentation['label'] ?? $this->catalog->label($c->to_status), 'tone' => $c->presentation['tone'] ?? 'gray'],
                 'delivery' => $c->delivery_status, 'recipient' => $c->recipient, 'subject' => $c->subject, 'message' => $c->message,
                 'actor' => $c->actor_name, 'created_at' => $c->created_at?->toIso8601String(), 'sent_at' => $c->sent_at?->toIso8601String(),
@@ -105,11 +106,9 @@ class WorkspaceController extends Controller
         $d = app()->call([app(ApplicantStatusController::class), 'preview'], compact('referenceNumber'))->getData();
         // The hiring app keeps the reviewed message in the browser session; the dashboard has none, so keep it here.
         Cache::put($this->intentKey($request, $d['token']), $request->session()->get('applicant_status_intents.'.$d['token']), now()->addMinutes(15));
-        $p = $d['message']['presentation'];
-
         return response()->json([
             'confirmation' => $d['token'], 'to' => $d['applicant']->email, 'subject' => $d['message']['subject'], 'message' => $d['message']['message'],
-            'heading' => $p['heading'], 'footer' => $p['footer'], 'color' => ApplicantStatusCatalog::TONES[$p['tone']]['foreground'] ?? '#4e5851',
+            ...$this->design($d['message']['presentation']),
             'status' => $this->badge($d['status']), 'mail_ready' => $d['mailReady'],
         ]);
     }
@@ -197,6 +196,15 @@ class WorkspaceController extends Controller
     private function badge(string $key): array
     {
         return ['key' => $key, 'label' => $this->catalog->label($key), 'tone' => $this->catalog->all()->get($key)?->tone ?? 'gray'];
+    }
+
+    /** What the email looks like around its message; the defaults are the ones in emails/applicant-status.blade.php. */
+    private function design(array $p): array
+    {
+        return [
+            'heading' => $p['heading'] ?? 'Remote Army PH', 'footer' => $p['footer'] ?? '', 'links' => array_values($p['links'] ?? []),
+            'color' => (ApplicantStatusCatalog::TONES[$p['tone'] ?? 'olive'] ?? ApplicantStatusCatalog::TONES['olive'])['foreground'],
+        ];
     }
 
     private function options(string $group): array

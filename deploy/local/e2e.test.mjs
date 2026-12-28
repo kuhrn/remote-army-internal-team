@@ -109,6 +109,8 @@ const mailbox = `e2e-${Date.now()}@remotearmy.test`, answers = () => {
 const send = (body) => fetch(`${HIRE}/form-api/apply`, { method: 'POST', body });
 const blank = await send(new FormData()); ok(blank.status === 422 && (await blank.json()).errors.resume, 'an empty application is refused, question by question');
 const sentIn = await send(answers()), { reference } = await sentIn.json(); ok(sentIn.status === 201 && /^RA-\d{4}-\d{5}$/.test(reference), 'a complete application is accepted with a reference number');
+const receipt = await until(async () => { const m = (await (await fetch(`${MAIL}/api/v1/search?query=${encodeURIComponent(`to:${mailbox}`)}`)).json()).messages?.[0]; return m && (await (await fetch(`${MAIL}/api/v1/message/${m.ID}`)).json()); });
+ok(receipt?.Subject === 'Remote Army PH Application Received' && receipt.HTML.includes(reference) && receipt.From.Address === 'support@remotearmyph.com', 'the applicant gets the “application received” email with their reference number');
 const again = await send(answers()); ok(again.status === 422 && (await again.json()).errors.email, 'the same email can’t apply twice');
 const inBox = await hire({ path: `applicants/${reference}` }); ok(inBox.name === 'E2E Applicant' && inBox.consent.version === info.privacy.version && inBox.answers.filter((x) => x.file).length === 3, 'it shows up in Applications with its files and consent');
 await hire({ path: `applicants/${reference}`, method: 'DELETE' }); ok((await call(kern, 'hiring', { path: `applicants/${reference}` })).status === 404, 'and an admin can delete it');

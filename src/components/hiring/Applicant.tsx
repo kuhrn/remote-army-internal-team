@@ -3,7 +3,7 @@ import type { Answer, ApplicantDetail, Done, Stage, StatusEmail, StatusPreview }
 import { useApp } from '../../lib/context';
 import { fmtWhen } from '../../lib/time';
 import { Badge, Empty, Modal, Section } from '../ui';
-import { Loaded, StageBadge, link, said, saveFile, useHiring } from './common';
+import { EmailPreview, Loaded, StageBadge, link, said, saveFile, useHiring } from './common';
 
 const DELIVERY = { sent: ['done', 'Sent'], pending: ['muted', 'Pending'], sending: ['progress', 'Sending'], failed: ['alert', 'Failed'] } as const;
 
@@ -97,7 +97,7 @@ export default function Applicant({ reference }: { reference: string }) {
                       <div className="chips"><StageBadge s={c.status} /><Badge kind={DELIVERY[c.delivery][0]}>{DELIVERY[c.delivery][1]}</Badge></div>
                       <p>{c.recipient}</p>
                       <div className="muted small">{c.actor} · {fmtWhen(c.created_at)}{c.sent_at && ` · sent ${fmtWhen(c.sent_at)}`}</div>
-                      <details><summary className="small muted">Read the message</summary><p><strong>{c.subject}</strong></p><p className="pre">{c.message}</p></details>
+                      <details><summary className="small muted">Read the message</summary><p><strong>{c.subject}</strong></p><EmailPreview design={c} body={c.message} /></details>
                       {c.can_retry && d.can.update && <button className="link small" onClick={() => setRetry(c)}>Review &amp; send again</button>}
                     </div>
                   ))}
@@ -113,19 +113,13 @@ export default function Applicant({ reference }: { reference: string }) {
               </Section>
             </div>
           </div>
-          {preview && <ConfirmStatus name={d.name} p={preview} busy={busy} onClose={() => setPreview(null)} onConfirm={async (message) => {
+          {preview && <ConfirmStatus name={d.name} reference={d.reference} p={preview} busy={busy} onClose={() => setPreview(null)} onConfirm={async (message) => {
             if (await act(() => backend.hiring({ path: `applicants/${reference}/status`, method: 'POST', data: { confirmation: preview.confirmation, confirm_send: true, message } }))) { setPreview(null); setStatus(''); }
           }} />}
           {retry && (
-            <Modal title="Send this email again?" onClose={() => setRetry(null)}>
-              <div className="stack">
-                <EmailHead to={retry.recipient} subject={retry.subject} stage={retry.status} />
-                <div className="report"><p className="pre">{retry.message}</p></div>
-                <p className="muted small">If the last try reached the mail service before it failed, the applicant may get it twice.{!d.mail_ready && ' Outgoing email isn’t set up yet, so it stays pending.'}</p>
-                <div className="row-end"><button className="btn btn-ghost" onClick={() => setRetry(null)}>Cancel</button>
-                  <button className="btn btn-primary" disabled={busy} onClick={async () => { if (await act(() => backend.hiring({ path: `applicants/${reference}/emails/${retry.id}/retry`, method: 'POST', data: { confirm_send: true } }))) setRetry(null); }}>{busy ? 'Sending…' : 'Send again'}</button></div>
-              </div>
-            </Modal>
+            <ConfirmRetry name={d.name} reference={d.reference} c={retry} ready={d.mail_ready} busy={busy} onClose={() => setRetry(null)} onConfirm={async () => {
+              if (await act(() => backend.hiring({ path: `applicants/${reference}/emails/${retry.id}/retry`, method: 'POST', data: { confirm_send: true } }))) setRetry(null);
+            }} />
           )}
           {open === 'edit' && <Edit d={d} busy={busy} onClose={() => setOpen(null)} onSave={async (form) => { if (await act(() => backend.hiring(form))) setOpen(null); }} />}
           {open === 'delete' && (
@@ -144,31 +138,49 @@ export default function Applicant({ reference }: { reference: string }) {
   );
 }
 
-const EmailHead = ({ to, subject, stage }: { to: string; subject: string; stage: Stage }) => (
+const EmailHead = ({ name, reference, to, subject, stage, label }: { name: string; reference: string; to: string; subject: string; stage: Stage; label: string }) => (
   <div className="stack small">
-    <div className="row-between"><span className="muted">New status</span><StageBadge s={stage} /></div>
+    <div className="row-between"><span className="muted">Applicant</span><strong>{name} · {reference}</strong></div>
     <div className="row-between"><span className="muted">To</span><strong>{to}</strong></div>
+    <div className="row-between"><span className="muted">{label}</span><StageBadge s={stage} /></div>
     <div className="row-between"><span className="muted">Subject</span><strong>{subject}</strong></div>
   </div>
 );
 
-function ConfirmStatus({ name, p, busy, onClose, onConfirm }: { name: string; p: StatusPreview; busy: boolean; onClose: () => void; onConfirm: (message: string) => void }) {
+// Both steps follow the hiring app's own confirm page (resources/views/admin/applicants/confirm-status.blade.php).
+function ConfirmStatus({ name, reference, p, busy, onClose, onConfirm }: { name: string; reference: string; p: StatusPreview; busy: boolean; onClose: () => void; onConfirm: (message: string) => void }) {
   const [message, setMessage] = useState(p.message);
   const [sure, setSure] = useState(false);
   return (
-    <Modal title={`Confirm status & email for ${name}`} wide onClose={onClose}>
+    <Modal title="Confirm status & email" wide onClose={onClose}>
       <form className="stack" onSubmit={(e) => { e.preventDefault(); onConfirm(message); }}>
-        <EmailHead to={p.to} subject={p.subject} stage={p.status} />
-        <div className="report"><h3 style={{ color: p.color }}>{p.heading}</h3>
-          <textarea aria-label="Email message" rows={12} maxLength={10000} required value={message} onChange={(e) => setMessage(e.target.value)} />
-          {p.footer && <p className="muted small pre">{p.footer}</p>}
-        </div>
-        <p className="muted small">You can edit this message. Changes apply to this email only; the template stays the same.{' '}
+        <p className="muted small">Review the recipient and message before confirming.</p>
+        <EmailHead name={name} reference={reference} to={p.to} subject={p.subject} stage={p.status} label="New status" />
+        <EmailPreview design={p}><textarea aria-label="Email message (editable)" rows={14} maxLength={10000} required value={message} onChange={(e) => setMessage(e.target.value)} /></EmailPreview>
+        <p className="muted small">You can edit the message above before sending. Changes apply to this email only; the template in <a href={link('stages')}>Stages &amp; emails</a> stays the same.{' '}
           {message !== p.message && <button type="button" className="link small" onClick={() => setMessage(p.message)}>Reset to template</button>}</p>
-        {!p.mail_ready && <p className="error" role="status">Outgoing email isn’t set up yet. Confirming saves the status and keeps this message pending. <a href={link('email')}>Open Email settings</a></p>}
-        <label className="check"><input type="checkbox" checked={sure} onChange={(e) => setSure(e.target.checked)} required /> I confirm this status update and email to the applicant.</label>
+        {!p.mail_ready && <p className="error" role="status">Email delivery is not configured. Confirming will save the status and a pending message. <a href={link('email')}>Open Email settings</a></p>}
+        <label className="check"><input type="checkbox" checked={sure} onChange={(e) => setSure(e.target.checked)} required /> I confirm this status update and applicant notification.</label>
         <div className="row-end"><button type="button" className="btn btn-ghost" onClick={onClose}>Cancel</button>
-          <button className="btn btn-primary" disabled={!sure || busy || !message.trim()}>{busy ? 'Sending…' : p.mail_ready ? 'Confirm & send email' : 'Confirm status'}</button></div>
+          <button className="btn btn-primary" disabled={!sure || busy || !message.trim()}>{busy ? 'Sending…' : 'Confirm status & send email'}</button></div>
+      </form>
+    </Modal>
+  );
+}
+
+function ConfirmRetry({ name, reference, c, ready, busy, onClose, onConfirm }: { name: string; reference: string; c: StatusEmail; ready: boolean; busy: boolean; onClose: () => void; onConfirm: () => void }) {
+  const [sure, setSure] = useState(false);
+  return (
+    <Modal title="Confirm email retry" wide onClose={onClose}>
+      <form className="stack" onSubmit={(e) => { e.preventDefault(); onConfirm(); }}>
+        <p className="muted small">Review the recipient and message before confirming.</p>
+        <EmailHead name={name} reference={reference} to={c.recipient} subject={c.subject} stage={c.status} label="Status" />
+        <EmailPreview design={c} body={c.message} />
+        {!ready && <p className="error" role="status">Email delivery is not configured, so this message stays pending. <a href={link('email')}>Open Email settings</a></p>}
+        <p className="muted small">A retry sends this saved message again. If the previous attempt reached the mail service before an error occurred, the applicant may receive a duplicate.</p>
+        <label className="check"><input type="checkbox" checked={sure} onChange={(e) => setSure(e.target.checked)} required /> I confirm this email retry.</label>
+        <div className="row-end"><button type="button" className="btn btn-ghost" onClick={onClose}>Cancel</button>
+          <button className="btn btn-primary" disabled={!sure || busy}>{busy ? 'Sending…' : 'Confirm & retry email'}</button></div>
       </form>
     </Modal>
   );

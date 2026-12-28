@@ -1,6 +1,7 @@
 // Tests the Applications tab's request check (supabase/functions/hiring/request.ts) and its demo mode. Run: node tests/hiring.test.ts
 import assert from 'node:assert/strict';
 import { target, type HiringRequest } from '../supabase/functions/hiring/request.ts';
+import { emailLinks, emailParts } from '../src/lib/hiring.ts';
 import { rememberPage, takePage } from '../src/lib/afterLogin.ts';
 
 let passed = 0;
@@ -19,4 +20,9 @@ rememberPage('applications/applicants?x=a|b', box, 1_000);
 ok(takePage(box, 60_000) === 'applications/applicants?x=a|b' && takePage(box, 60_000) === '', 'the page asked for before sign-in is opened after it, once');
 rememberPage('applications', box, 1_000); ok(takePage(box, 1_000 + 31 * 60_000) === '' && kept.size === 0, 'an old one is forgotten');
 rememberPage('', box, 1_000); ok(kept.size === 0 && takePage(box, 2_000) === '', 'no page asked for means nothing to open');
+// The email preview turns the same links clickable as the hiring app does (ApplicantEmailContent).
+const words = 'See [VA Academy](https://remotearmyph.com/va-academy/) or [mine](https://evil.test/x).';
+assert.deepEqual(emailParts(words, ['[VA Academy](https://remotearmyph.com/va-academy/)']), [{ text: 'See ' }, { text: 'VA Academy', url: 'https://remotearmyph.com/va-academy/' }, { text: ' or [mine](https://evil.test/x).' }]);
+ok(true, 'only links from the template become clickable in an email');
+ok(emailParts(words).filter((p) => p.url).length === 2 && emailLinks(words).length === 2 && emailParts('[x](javascript:alert)').length === 1 && !emailParts('[x](javascript:alert)')[0].url, 'the template preview shows its links, web links only');
 console.log(`\nAll ${passed} Applications checks passed.`);

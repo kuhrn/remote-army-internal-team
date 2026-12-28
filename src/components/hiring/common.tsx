@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
-import type { Done, Stage } from '../../lib/hiring';
+import { emailParts, type Done, type EmailDesign, type Stage } from '../../lib/hiring';
+import logo from '../../careers/logo.png';
+import './email.css';
 import { useApp } from '../../lib/context';
 import { Badge } from '../ui';
 
@@ -37,6 +39,17 @@ export const said = (r: Done) => (r.ok && !r.attention ? r.message : { error: r.
 
 export function Page({ title, text, children }: { title: string; text: string; children: ReactNode }) {
   return <div className="stack-lg"><div className="page-head"><h1>{title}</h1><p className="muted">{text}</p></div>{children}</div>;
+}
+
+/** The email as the applicant gets it. Colours are fixed: it matches the email the hiring app sends, not the dashboard's theme. */
+export function EmailPreview({ design: d, body, children }: { design: Omit<EmailDesign, 'links'> & { links?: string[] }; body?: string; children?: ReactNode }) {
+  return (
+    <div className="hiring-email" style={{ borderTopColor: d.color }} aria-label="Email message" role="group">
+      <div className="hiring-email-head"><h3 style={{ color: d.color }}>{d.heading}</h3><img src={logo} alt="Remote Army PH" width={72} height={72} /></div>
+      {children ?? <div className="pre">{emailParts(body ?? '', d.links).map((p, i) => (p.url ? <a key={i} href={p.url} target="_blank" rel="noopener noreferrer">{p.text}</a> : p.text))}</div>}
+      {d.footer.trim() && <div className="hiring-email-foot pre">{d.footer}</div>}
+    </div>
+  );
 }
 
 /** The error, a loading placeholder, or the content once it's there. */

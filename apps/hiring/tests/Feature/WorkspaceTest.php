@@ -96,6 +96,8 @@ class WorkspaceTest extends TestCase
         $a = Applicant::factory()->create(['status' => 'reviewing']);
         $p = $this->call_('GET', "applicants/$a->reference_number/status", ['status' => 'interview_scheduled'])->assertOk()->assertJsonPath('to', $a->email)->json();
         $this->assertSame('reviewing', $a->fresh()->status);
+        $this->assertSame(['Interview Scheduled', '#285c85'], [$p['heading'], $p['color']]);
+        $this->assertIsArray($p['links']);
         Mail::assertNothingSent();
 
         $body = ['confirmation' => $p['confirmation'], 'confirm_send' => true, 'message' => 'See you Monday.'];
@@ -105,7 +107,8 @@ class WorkspaceTest extends TestCase
         $this->call_('POST', "applicants/$a->reference_number/status", $body)->assertOk(); // a double click
         Mail::assertSent(ApplicantStatusNotification::class, 1);
         $this->assertSame('interview_scheduled', $a->fresh()->status);
-        $this->call_('GET', "applicants/$a->reference_number")->assertJsonPath('changes.0.message', 'See you Monday.')->assertJsonPath('changes.0.actor', 'Kern Muñoz')->assertJsonPath('changes.0.delivery', 'sent');
+        $this->call_('GET', "applicants/$a->reference_number")->assertJsonPath('changes.0.message', 'See you Monday.')->assertJsonPath('changes.0.actor', 'Kern Muñoz')->assertJsonPath('changes.0.delivery', 'sent')
+            ->assertJsonPath('changes.0.color', $p['color'])->assertJsonPath('changes.0.heading', $p['heading'])->assertJsonPath('changes.0.links', $p['links']);
     }
 
     public function test_without_email_set_up_the_message_waits_and_can_be_sent_later(): void

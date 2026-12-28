@@ -195,7 +195,7 @@ services:
       MAIL_PASSWORD: ${HIRING_MAIL_PASSWORD}
       MAIL_FROM_ADDRESS: support@remotearmyph.com
       MAIL_FROM_NAME: Remote Army PH Hiring Team
-      APPLICATION_RECEIPT_EMAIL_ENABLED: "false"
+      APPLICATION_RECEIPT_EMAIL_ENABLED: "true"
       DASHBOARD_API_TOKEN: ${HIRING_API_TOKEN}
       RUN_MIGRATIONS: "true"
     volumes: ["hiring-uploads:/var/www/html/storage/app/private"]

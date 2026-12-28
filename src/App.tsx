@@ -199,7 +199,7 @@ export default function App() {
               const link = <SideLink key={t.key} t={t} active={t.key === active} inSection={t.key === allTabs.find((x) => x.key === active)?.parent} mini={mini} />;
               const subs = tabs.filter((x) => x.parent === t.key);
               if (!subs.length) return link;
-              // Subpages show while you are in that section, and otherwise when the pointer is over the main page's link (or keyboard focus reaches it).
+              // Subpages show only while you are in that section: clicking the main page opens them.
               return (
                 <div key={t.key} className={`side-group ${t.key === active || subs.some((x) => x.key === active) ? 'is-open' : ''}`}>
                   {link}

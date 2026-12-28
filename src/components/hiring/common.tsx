@@ -42,15 +42,23 @@ export function Page({ title, text, children }: { title: string; text: string; c
 }
 
 /** The email as the applicant gets it. Colours are fixed: it matches the email the hiring app sends, not the dashboard's theme. */
-export function EmailPreview({ design: d, body, children }: { design: Omit<EmailDesign, 'links'> & { links?: string[] }; body?: string; children?: ReactNode }) {
+export function EmailPreview({ design: d, body, reference, children }: { design: Omit<EmailDesign, 'links'> & { links?: string[] }; body?: string; reference?: string; children?: ReactNode }) {
   return (
     <div className="hiring-email" style={{ borderTopColor: d.color }} aria-label="Email message" role="group">
-      <div className="hiring-email-head"><h3 style={{ color: d.color }}>{d.heading}</h3><img src={logo} alt="Remote Army PH" width={72} height={72} /></div>
-      {children ?? <div className="pre">{emailParts(body ?? '', d.links).map((p, i) => (p.url ? <a key={i} href={p.url} target="_blank" rel="noopener noreferrer">{p.text}</a> : p.text))}</div>}
-      {d.footer.trim() && <div className="hiring-email-foot pre">{d.footer}</div>}
+      <div className="hiring-email-head"><img src={logo} alt="" width={56} height={56} /><div><strong>Remote Army PH</strong>Hiring Team</div></div>
+      <div className="hiring-email-main">
+        <h3>{d.heading}</h3>
+        {reference && <div className="hiring-email-ref">Application {reference}</div>}
+        <div className="hiring-email-body">{children ?? <div className="pre">{emailParts(body ?? '', d.links).map((p, i) => (p.url ? <a key={i} href={p.url} target="_blank" rel="noopener noreferrer">{p.text}</a> : p.text))}</div>}</div>
+        {d.footer.trim() && <div className="hiring-email-note pre">{d.footer}</div>}
+      </div>
+      <div className="hiring-email-foot"><strong>Remote Army PH</strong>Questions? Just reply to this email.
+        <nav aria-label="Email footer">{FOOT.map(([text, url]) => <a key={url} href={url} target="_blank" rel="noopener noreferrer">{text}</a>)}</nav></div>
     </div>
   );
 }
+
+const FOOT = [['Website', 'https://remotearmyph.com/'], ['VA Academy', 'https://remotearmyph.com/va-academy/'], ['LinkedIn', 'https://www.linkedin.com/company/remote-army-ph/']];
 
 /** The error, a loading placeholder, or the content once it's there. */
 export function Loaded<T>({ data, error, children }: { data: T | null; error: string; children: (d: T) => ReactNode }) {

@@ -121,6 +121,9 @@ class ApplicationFlowTest extends TestCase
         $this->assertSame('Remote Army PH Application Received', $email->getSubject());
         $this->assertStringContainsString('RA-'.now()->year.'-00001', $email->getHtmlBody());
         $this->assertStringContainsString('We received your application successfully.', $email->getTextBody());
+        foreach (['cid:', 'Position', now()->format('F j, Y'), 'https://remotearmyph.com/', 'Just reply to this email'] as $part) {
+            $this->assertStringContainsString($part, $email->getHtmlBody());
+        }
     }
 
     public function test_application_is_saved_when_receipt_email_fails(): void

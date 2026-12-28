@@ -105,7 +105,7 @@ export default function Applicant({ reference }: { reference: string }) {
                       <div className="chips"><StageBadge s={c.status} /><Badge kind={DELIVERY[c.delivery][0]}>{DELIVERY[c.delivery][1]}</Badge></div>
                       <p>{c.recipient}</p>
                       <div className="muted small">{c.actor} · {fmtWhen(c.created_at)}{c.sent_at && ` · sent ${fmtWhen(c.sent_at)}`}</div>
-                      <details><summary className="small muted">Read the message</summary><p><strong>{c.subject}</strong></p><EmailPreview design={c} body={c.message} /></details>
+                      <details><summary className="small muted">Read the message</summary><p><strong>{c.subject}</strong></p><EmailPreview design={c} body={c.message} reference={reference} /></details>
                       {c.delivery === 'sending' && <p className="muted small">Delivery is being processed. If this doesn’t change, check whether the applicant got it before trying again.</p>}
                       {c.can_retry && d.can.update && <button className="link small" onClick={() => setRetry(c)}>Review &amp; send again</button>}
                     </div>
@@ -165,7 +165,7 @@ function ConfirmStatus({ name, reference, p, busy, onClose, onConfirm }: { name:
       <form className="stack" onSubmit={(e) => { e.preventDefault(); onConfirm(message); }}>
         <p className="muted small">Review the recipient and message before confirming.</p>
         <EmailHead name={name} reference={reference} to={p.to} subject={p.subject} stage={p.status} label="New status" />
-        <EmailPreview design={p}><textarea aria-label="Email message (editable)" rows={14} maxLength={10000} required value={message} onChange={(e) => setMessage(e.target.value)} /></EmailPreview>
+        <EmailPreview design={p} reference={reference}><textarea aria-label="Email message (editable)" rows={14} maxLength={10000} required value={message} onChange={(e) => setMessage(e.target.value)} /></EmailPreview>
         <p className="muted small">You can edit the message above before sending. Changes apply to this email only; the template in <a href={link('stages')}>Stages &amp; emails</a> stays the same.{' '}
           {message !== p.message && <button type="button" className="link small" onClick={() => setMessage(p.message)}>Reset to template</button>}</p>
         {!p.mail_ready && <p className="error" role="status">Email delivery is not configured. Confirming will save the status and a pending message. <a href={link('email')}>Open Email settings</a></p>}
@@ -184,7 +184,7 @@ function ConfirmRetry({ name, reference, c, ready, busy, onClose, onConfirm }: {
       <form className="stack" onSubmit={(e) => { e.preventDefault(); onConfirm(); }}>
         <p className="muted small">Review the recipient and message before confirming.</p>
         <EmailHead name={name} reference={reference} to={c.recipient} subject={c.subject} stage={c.status} label="Status" />
-        <EmailPreview design={c} body={c.message} />
+        <EmailPreview design={c} body={c.message} reference={reference} />
         {!ready && <p className="error" role="status">Email delivery is not configured, so this message stays pending. <a href={link('email')}>Open Email settings</a></p>}
         <p className="muted small">A retry sends this saved message again. If the previous attempt reached the mail service before an error occurred, the applicant may receive a duplicate.</p>
         <label className="check"><input type="checkbox" checked={sure} onChange={(e) => setSure(e.target.checked)} required /> I confirm this email retry.</label>

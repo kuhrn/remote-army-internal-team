@@ -218,7 +218,7 @@ The Academy tab lists members from the Notion database **VA Academy Members**. N
 - Follow-ups stop by themselves when the lead is Replied, Qualified, Booked, Closed or Not Interested, or marked **Do not contact**. A person is in one campaign at a time.
 - **Nurture**: one light email a month for leads who didn't reply or said "not now". There is one list at a time, with up to 24 emails; new ones can be added while it runs. Leads join by themselves a month after they finish a campaign without a reply, with **Not now** (Today, or the lead's page), or from the Leads page. Its number is the most emails a day in all.
 - **Results**: people contacted, messages sent, replies, calls booked and clients for each campaign, from the lead's history. A result counts for the campaign that contacted the lead last; a status put back the same day doesn't count. Opens aren't tracked.
-- **Templates**: the five emails approved for 2026, the starting emails of nurture (their names start with "Nurture"; the two tips are drafts to approve), the footer that goes under every email (fill in the business address and how to opt out before sending real emails) and the Gmail account to send from.
+- **Templates**: the five emails approved for 2026, the starting emails of nurture (their names start with "Nurture"; all approved), the footer that goes under every email (fill in the business address and how to opt out before sending real emails) and the Gmail account to send from.
 - **Do not contact** is kept by email, so it still works when a lead is deleted or imported again. The database keeps these rules, not only the page.
 - Same access as Leads. KPIs are still entered by hand.
 

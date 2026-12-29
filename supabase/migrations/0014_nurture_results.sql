@@ -226,14 +226,14 @@ revoke execute on function public.campaign_put(public.campaigns, uuid[]) from pu
 revoke execute on function public.campaign_not_now(uuid), public.nurture_ready(), public.campaign_today() from public, anon;
 grant execute on function public.campaign_not_now(uuid), public.nurture_ready(), public.campaign_today() to authenticated;
 
--- The starting emails of nurture, found by a name that starts with "Nurture". The trial is the approved one; the two tips are drafts to approve.
+-- The starting emails of nurture, found by a name that starts with "Nurture". All three are approved.
 insert into public.lead_templates (name, subject, body, created_at) values
-('Nurture 1: tip, what to hand off (draft)', 'A small tip for a busy week', $t$Hi {first name}, a small tip you can try this week.
+('Nurture 1: tip, what to hand off', 'A small tip for a busy week', $t$Hi {first name}, a small tip you can try this week.
 
 For two or three days, write down every task that takes you more than 10 minutes. Then mark the ones someone else could do with clear instructions. Emails, scheduling and data entry often end up on that list.
 
 That list is a good place to start if you ever want help. If you’d like a second pair of eyes on it, just reply.$t$, now() + interval '5 seconds'),
-('Nurture 3: tip, start with one task (draft)', 'One task is enough to start', $t$Hi {first name}, another small tip, in case it helps.
+('Nurture 3: tip, start with one task', 'One task is enough to start', $t$Hi {first name}, another small tip, in case it helps.
 
 If you hand off work, start with one task instead of everything at once. Record your screen while you do it and talk through the steps. That recording becomes the instructions, so you only explain it once.
 

@@ -3,7 +3,7 @@ import { type Campaign } from '../../lib/campaigns';
 import { useApp } from '../../lib/context';
 import { Empty } from '../ui';
 import { Loaded, Page, params } from '../hiring/common';
-import { useLoad } from '../leads/common';
+import { GuideLink, useLoad } from '../leads/common';
 import Blocked from './Blocked';
 import CampaignForm from './CampaignForm';
 import CampaignPage from './CampaignPage';
@@ -27,7 +27,7 @@ function Browse({ view }: { view: View }) {
   const [adding, setAdding] = useState(false);
   useEffect(() => setAdding(false), [view]);
   return (
-    <Page title="Campaigns" text="Follow-up plans for your leads. The dashboard lists who to contact each day and writes the message; you send it, so nothing goes out by itself.">
+    <Page title="Campaigns" text={<>Follow-up plans for your leads. The dashboard lists who to contact each day and writes the message; you send it, so nothing goes out by itself. <GuideLink /></>}>
       <section className="card glass" aria-label="Campaigns">
         <div className="card-head wrap">
           <div className="seg camp-tabs" role="group" aria-label="View">{VIEWS.map(([v, t]) => <button key={v} type="button" className={v === view ? 'on' : ''} aria-pressed={v === view} onClick={() => { window.location.hash = campaignLink({ view: v }); }}>{t}</button>)}</div>

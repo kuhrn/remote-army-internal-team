@@ -8,15 +8,16 @@ import { Badge, Empty, Modal } from '../ui';
 import { Loaded, Page, Pager, params, saveFile } from '../hiring/common';
 import { campaignLink, count } from '../campaigns/common';
 import Board from './Board';
+import Guide from './Guide';
 import ImportLeads from './ImportLeads';
 import LeadForm from './LeadForm';
 import LeadPage from './LeadPage';
-import { FollowUp, LeadBadge, NoContact, Options, lastList, leadLink, readQuery, useLoad, useOwners, useReturn, type View } from './common';
+import { FollowUp, GuideLink, LeadBadge, NoContact, Options, lastList, leadLink, readQuery, useLoad, useOwners, useReturn, type View } from './common';
 
-/** Lead Generation → Leads: the list, board and follow-ups, or one lead when the link names one (?lead=…). */
+/** Lead Generation → Leads: the list, board and follow-ups, one lead when the link names one (?lead=…), or the guide (?view=guide). */
 export default function Leads() {
-  const id = params().get('lead');
-  return id ? <LeadPage key={id} id={id} /> : <Browse />;
+  const p = params(), id = p.get('lead');
+  return id ? <LeadPage key={id} id={id} /> : p.get('view') === 'guide' ? <Guide /> : <Browse />;
 }
 
 const many = (n: number) => `${n.toLocaleString('en-US')} ${n === 1 ? 'lead' : 'leads'}`;
@@ -81,7 +82,7 @@ function Browse() {
   };
 
   return (
-    <Page title="Leads" text="Everyone Lead Generation is reaching out to. Click a lead to read its details, log a call or email, and set the next follow-up.">
+    <Page title="Leads" text={<>Everyone Lead Generation is reaching out to. Click a lead to read its details, log a call or email, and set the next follow-up. <GuideLink /></>}>
       <section className="card glass" aria-label="Leads">
         <div className="card-head wrap">
           <div className="seg" role="group" aria-label="View">{VIEWS.map(([v, t]) => <button key={v} type="button" className={v === view ? 'on' : ''} aria-pressed={v === view} onClick={() => set({ view: v, due: '', sort: '', status: '' })}>{t}</button>)}</div>

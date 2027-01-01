@@ -25,11 +25,20 @@
 .lead-card { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 10px; border-radius: 12px; background: rgba(var(--hl), .55); box-shadow: 0 1px 3px rgba(var(--shade), .08); cursor: grab; overflow-wrap: anywhere; }
 .lead-card a { color: var(--ink); text-decoration: none; } .lead-card a:hover { text-decoration: underline; }
 .lead-card select { margin-top: 4px; padding: 4px 8px; font-size: 12px; }
+/* The guide: numbered steps, statuses and KPIs as rows of the same list. */
+.guide-list .list-row { align-items: flex-start; }
+.guide-list .btn { flex-shrink: 0; }
+.guide-n { flex: 0 0 26px; height: 26px; border-radius: 999px; display: grid; place-items: center; font-size: 12px; font-weight: 700; background: rgba(var(--olive-rgb), .12); color: var(--accent); }
+.guide-key { flex: 0 0 210px; min-width: 0; overflow-wrap: anywhere; }
 @media (max-width: 760px) {
   .lead-head { flex-wrap: wrap; }
   .lead-name { min-width: 118px; }
   .lead-pills.lead-statuses { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-inline: -16px; padding-inline: 16px; } .lead-statuses::-webkit-scrollbar { display: none; }
   .btn.lead-more { display: inline-flex; }
   .lead-filters:not(.is-open) { display: none; }
-  .lead-head .btn, .lead-actions .btn, .lead-more, .lead-bulk .btn, .lead-pills .status-pill { min-height: 40px; }
+  .lead-head .btn, .lead-actions .btn, .lead-more, .lead-bulk .btn, .lead-pills .status-pill, .guide-list .btn { min-height: 40px; }
+  .guide-list .list-row { flex-wrap: wrap; }
+  .guide-key { flex-basis: 100%; }
+  .guide-n ~ .grow { flex-basis: calc(100% - 38px); }
+  .guide-n ~ .btn { margin-left: 38px; }
 }

@@ -2,6 +2,7 @@
 // Run: node tests/leads.test.ts
 import assert from 'node:assert/strict';
 import { checkKey, readPage, TRACKER, type Call } from '../supabase/functions/leads/notion.ts';
+import { STATUS_HELP, kpiHelp, targetText } from '../src/lib/leadGuide.ts';
 import { ANY_LEAD, LEAD_STATUSES, cleanLead, compareLeads, leadKey, leadsCsv, matchesLead, nextFollowUp, nextStatus, readDay, readLeadRows, readLeadsCsv, splitRows, textParts, type Lead, type LeadQuery } from '../src/lib/leads.ts';
 
 let passed = 0;
@@ -80,5 +81,12 @@ ok(n.links === 'LinkedIn https://in.example/ben\nhttps://ray.example/' && n.note
 ok(/Connections/.test(await why(() => readPage(notion([]), {}))) && /2 lead lists/.test(await why(() => readPage(notion([list('b', 'One'), list('c', 'Two')]), {}))), 'a tracker that isn’t shared, or more than one, is explained');
 ok(/didn’t accept/.test(await why(() => readPage(notion([], 401), {}))) && /busy/.test(await why(() => readPage(notion([], 429), {}))) && /Connections/.test(await why(() => readPage(notion([], 404), { source: p1.source }))), 'so are a wrong key and a busy Notion');
 ok(checkKey(` ntn_${'a1'.repeat(20)} `).startsWith('ntn_') && !(await why(() => checkKey('hunter2'))).includes('hunter2') && !!(await why(() => checkKey('ntn_abc\r\nX: y'))), 'something that can’t be a key never leaves the server, and isn’t repeated');
+
+console.log('Guide');
+const KPI_NAMES = ['New leads added', 'Leads moved to next stage', 'Lead tracker complete', 'Emails sent', 'Reply rate', 'Positive replies', 'Calls booked', 'Follow-ups sent on schedule', 'Leads qualified', 'Conversions', 'Warm replies handled within 24h'];
+ok(new Set(KPI_NAMES.map((n) => kpiHelp(n)?.counts)).size === KPI_NAMES.length && KPI_NAMES.every((n) => kpiHelp(n)), 'each Lead Generation KPI has its own explanation');
+ok(kpiHelp('New people contacted') === kpiHelp('Leads moved to next stage') && !kpiHelp('Content published'), 'a renamed KPI keeps its explanation, and another department’s KPI has none');
+ok(LEAD_STATUSES.every((s) => STATUS_HELP[s].every(Boolean)), 'every status says what it means and what’s next');
+ok(targetText(20, 'leads', 'weekly') === '20 leads a week' && targetText(80, '%', 'weekly') === '80% a week' && targetText(1, 'calls', 'monthly') === '1 call a month' && targetText(2.5, '', 'daily') === '2.5 a day', 'a target reads as a sentence');
 
 console.log(`\nAll ${passed} checks passed.`);

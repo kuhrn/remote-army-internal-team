@@ -5,13 +5,15 @@ import { fmtDay, today } from '../../lib/time';
 import { Badge } from '../ui';
 import './leads.css';
 
-export type View = '' | 'board' | 'follow-ups';
+export type View = '' | 'board' | 'follow-ups' | 'guide';
 /** The view, filters, page and open lead live in the link, so they can be shared and Back works. `to`: the campaign leads are being picked for. */
 export const leadLink = (q: Partial<LeadQuery> & { view?: View; page?: number; lead?: string; to?: string } = {}) => {
   const p = new URLSearchParams(); for (const [k, v] of Object.entries(q)) if (v && !(k === 'page' && v === 1)) p.set(k, String(v));
   return `#/d/lead-generation/leads${p.size ? `?${p}` : ''}`;
 };
 export const readQuery = (p: URLSearchParams) => Object.fromEntries(Object.keys(ANY_LEAD).map((k) => [k, p.get(k) ?? ''])) as unknown as LeadQuery;
+/** To the guide: the day's routine, the statuses and what each KPI counts. */
+export const GuideLink = () => <a className="link" href={leadLink({ view: 'guide' })}>New here? Read the guide.</a>;
 /** Where "All leads" goes back to: the list as it was left, at the lead that was opened. */
 export const lastList = { link: leadLink(), lead: '' };
 /** Back on the list: shows the lead that was opened again, once the list is there. */

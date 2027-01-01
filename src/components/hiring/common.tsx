@@ -39,7 +39,7 @@ export function useHiring<T>(path: string, query: Record<string, string | number
 /** The toast for an action: the hiring app's own words. */
 export const said = (r: Done) => (r.ok && !r.attention ? r.message : { error: r.message });
 
-export function Page({ title, text, children }: { title: string; text: string; children: ReactNode }) {
+export function Page({ title, text, children }: { title: string; text: ReactNode; children: ReactNode }) {
   return <div className="stack-lg"><div className="page-head"><h1>{title}</h1><p className="muted">{text}</p></div>{children}</div>;
 }
 

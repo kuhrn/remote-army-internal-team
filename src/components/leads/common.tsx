@@ -6,14 +6,22 @@ import { Badge } from '../ui';
 import './leads.css';
 
 export type View = '' | 'board' | 'follow-ups';
-/** The view, filters, page and open lead live in the link, so they can be shared and Back works. */
-export const leadLink = (q: Partial<LeadQuery> & { view?: View; page?: number; lead?: string } = {}) => {
+/** The view, filters, page and open lead live in the link, so they can be shared and Back works. `to`: the campaign leads are being picked for. */
+export const leadLink = (q: Partial<LeadQuery> & { view?: View; page?: number; lead?: string; to?: string } = {}) => {
   const p = new URLSearchParams(); for (const [k, v] of Object.entries(q)) if (v && !(k === 'page' && v === 1)) p.set(k, String(v));
   return `#/d/lead-generation/leads${p.size ? `?${p}` : ''}`;
 };
 export const readQuery = (p: URLSearchParams) => Object.fromEntries(Object.keys(ANY_LEAD).map((k) => [k, p.get(k) ?? ''])) as unknown as LeadQuery;
-/** Where "All leads" goes back to: the list as it was left. */
-export const lastList = { link: leadLink() };
+/** Where "All leads" goes back to: the list as it was left, at the lead that was opened. */
+export const lastList = { link: leadLink(), lead: '' };
+/** Back on the list: shows the lead that was opened again, once the list is there. */
+export function useReturn(ready: boolean) {
+  useEffect(() => {
+    if (!ready || !lastList.lead) return;
+    const at = document.querySelector<HTMLElement>(`[data-lead="${CSS.escape(lastList.lead)}"]`); lastList.lead = '';
+    at?.scrollIntoView({ block: 'center', inline: 'center' }); at?.focus({ preventScroll: true });
+  }, [ready]);
+}
 
 /** Loads again whenever `key` changes or reload() is called; an older, slower answer never replaces a newer one. */
 export function useLoad<T>(key: string, load: () => Promise<T>) {

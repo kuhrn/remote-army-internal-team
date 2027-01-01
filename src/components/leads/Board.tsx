@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { LEAD_STATUSES, type Lead, type LeadQuery, type LeadStatus } from '../../lib/leads';
 import { useApp } from '../../lib/context';
 import { Loaded } from '../hiring/common';
-import { FollowUp, LeadBadge, NoContact, Options, leadLink, useLoad } from './common';
+import { FollowUp, LeadBadge, NoContact, Options, lastList, leadLink, useLoad, useReturn } from './common';
 
 const SHOWN = 20;
 /** The leads by status, like Notion's Pipeline Board. Drag a card, or use its status list. */
@@ -10,10 +10,11 @@ export default function Board({ q, onMoved }: { q: LeadQuery; onMoved: () => voi
   const { backend, run, person } = useApp();
   const { data, error, reload } = useLoad(JSON.stringify(q), () => Promise.all(LEAD_STATUSES.map((status) => backend.leads({ ...q, status }, 1, SHOWN))));
   const [over, setOver] = useState<LeadStatus | null>(null);
+  useReturn(!!data);
   const move = async (id: string, status: LeadStatus) => { if (await run(() => backend.updateLeads([id], { status }), `Moved to ${status}`)) { reload(); onMoved(); } };
   const card = (l: Lead) => (
-    <article key={l.id} className="lead-card" draggable onDragStart={(e) => { e.dataTransfer.setData('text/lead', `${l.id} ${l.status}`); e.dataTransfer.effectAllowed = 'move'; }}>
-      <a href={leadLink({ lead: l.id })} draggable={false}><strong>{l.name}</strong></a>
+    <article key={l.id} className="lead-card" data-lead={l.id} tabIndex={-1} draggable onDragStart={(e) => { e.dataTransfer.setData('text/lead', `${l.id} ${l.status}`); e.dataTransfer.effectAllowed = 'move'; }}>
+      <a href={leadLink({ lead: l.id })} draggable={false} onClick={() => { lastList.lead = l.id; }}><strong>{l.name}</strong></a>
       {l.company && <span className="small muted">{l.company}</span>}
       <NoContact l={l} />
       {l.next_follow_up && <span className="small">Follow-up: <FollowUp l={l} /></span>}
@@ -30,7 +31,7 @@ export default function Board({ q, onMoved }: { q: LeadQuery; onMoved: () => voi
             onDrop={(e) => { e.preventDefault(); setOver(null); const [id, ...from] = e.dataTransfer.getData('text/lead').split(' '); if (id && from.join(' ') !== s) move(id, s); }}>
             <header className="row-between"><LeadBadge s={s} /><span className="muted small">{lists[i].total}</span></header>
             {lists[i].rows.map(card)}
-            {lists[i].total > SHOWN && <a className="small" href={leadLink({ ...q, status: s })}>See all {lists[i].total} in the list</a>}
+            {lists[i].total > SHOWN && <a className="link small" href={leadLink({ ...q, status: s })}>See all {lists[i].total} in the list</a>}
           </section>
         ))}
       </div>

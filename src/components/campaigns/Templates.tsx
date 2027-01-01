@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import type { CampaignSettings, Template } from '../../lib/campaigns';
 import { useApp } from '../../lib/context';
-import { Empty, Modal } from '../ui';
+import { Empty } from '../ui';
 import { Loaded } from '../hiring/common';
 import { useLoad } from '../leads/common';
+import { FormModal } from '../leads/dialogs';
 import { BLANKS_TEXT } from './CampaignForm';
 
 /** Ready-made messages to start a step from, and what goes under every email. */
@@ -50,17 +51,17 @@ function TemplateForm({ t, onClose, onSaved }: { t?: Template; onClose: () => vo
   const [name, setName] = useState(t?.name ?? ''), [subject, setSubject] = useState(t?.subject ?? ''), [body, setBody] = useState(t?.body ?? ''), [busy, setBusy] = useState(false), [sure, setSure] = useState(false);
   const act = async (fn: () => Promise<unknown>, said: string) => { setBusy(true); const ok = await run(fn, said); setBusy(false); if (ok) onSaved(); };
   return (
-    <Modal title={t ? 'Edit template' : 'New template'} onClose={onClose} wide>
+    <FormModal title={t ? 'Edit template' : 'New template'} changed={name !== (t?.name ?? '') || subject !== (t?.subject ?? '') || body !== (t?.body ?? '')} onClose={onClose}>{(close) => (
       <form className="stack" onSubmit={(e) => { e.preventDefault(); act(() => backend.saveMessage(t?.id ?? null, { name, subject, body }), 'Template saved'); }}>
         <label>Name<input required maxLength={120} value={name} onChange={(e) => setName(e.target.value)} /></label>
         <label>Subject<input maxLength={200} value={subject} placeholder="Only for emails" onChange={(e) => setSubject(e.target.value)} /></label>
         <label>Message<textarea required rows={10} maxLength={3000} value={body} onChange={(e) => setBody(e.target.value)} /></label>
         <p className="muted small">{BLANKS_TEXT}</p>
         <div className="row-between">
-          {t ? (sure ? <button type="button" className="btn btn-ghost btn-sm" disabled={busy} onClick={() => act(() => backend.deleteMessage(t.id), 'Template deleted')}>Yes, delete it</button> : <button type="button" className="link small" onClick={() => setSure(true)}>Delete template</button>) : <span />}
-          <div className="row-end"><button type="button" className="btn btn-ghost" onClick={onClose}>Cancel</button><button className="btn btn-primary" disabled={busy}>{busy ? 'Saving…' : 'Save template'}</button></div>
+          {t ? (sure ? <button type="button" className="btn btn-ghost btn-sm danger" disabled={busy} onClick={() => act(() => backend.deleteMessage(t.id), 'Template deleted')}>Yes, delete it</button> : <button type="button" className="link small danger" onClick={() => setSure(true)}>Delete template</button>) : <span />}
+          <div className="row-end"><button type="button" className="btn btn-ghost" onClick={close}>Cancel</button><button className="btn btn-primary" disabled={busy}>{busy ? 'Saving…' : 'Save template'}</button></div>
         </div>
       </form>
-    </Modal>
+    )}</FormModal>
   );
 }

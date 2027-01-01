@@ -2,7 +2,7 @@
 // Run: node tests/leads.test.ts
 import assert from 'node:assert/strict';
 import { checkKey, readPage, TRACKER, type Call } from '../supabase/functions/leads/notion.ts';
-import { ANY_LEAD, LEAD_STATUSES, cleanLead, compareLeads, leadKey, leadsCsv, matchesLead, nextStatus, readDay, readLeadRows, readLeadsCsv, splitRows, textParts, type Lead, type LeadQuery } from '../src/lib/leads.ts';
+import { ANY_LEAD, LEAD_STATUSES, cleanLead, compareLeads, leadKey, leadsCsv, matchesLead, nextFollowUp, nextStatus, readDay, readLeadRows, readLeadsCsv, splitRows, textParts, type Lead, type LeadQuery } from '../src/lib/leads.ts';
 
 let passed = 0;
 const ok = (c: unknown, msg: string) => { assert.ok(c, msg); passed++; console.log('  ✓', msg); };
@@ -23,6 +23,9 @@ ok([lead({ id: 'a' }), lead({ id: 'b', next_follow_up: '2026-12-30' }), lead({ i
 console.log('Statuses and fields');
 ok(LEAD_STATUSES.length === 9 && nextStatus('New', 'email') === 'Contacted - Email' && nextStatus('Contacted - Email', 'reply') === 'Replied' && nextStatus('New', 'note') === 'New', 'logging an email or reply suggests the next status');
 ok(nextStatus('Replied', 'email') === 'Replied' && nextStatus('Qualified', 'reply') === 'Qualified' && nextStatus('Booked', 'email') === 'Booked', 'but never moves a lead backwards');
+const after = (due: string | null, a: 'email' | 'note' = 'email', status: Lead['status'] = 'Contacted - Email') => nextFollowUp(due, a, status, '2026-12-28', '2027-01-04');
+ok(after('2026-12-20') === '2027-01-04' && after('2026-12-28') === '2027-01-04', 'logging an email on a late or due lead suggests a week from today, so it doesn’t stay late');
+ok(after('2026-12-30') === '2026-12-30' && after(null) === null && after('2026-12-20', 'note') === '2026-12-20' && after('2026-12-20', 'email', 'Booked') === '2026-12-20', 'a later date, no date, a note and a finished lead are left as they are');
 const c = cleanLead({ name: ' Ana ', email: ' ANA@Cole.example ', phone: '  ' });
 ok(c.name === 'Ana' && c.email === 'ana@cole.example' && c.phone === null && !('notes' in c), 'fields are tidied, and only the ones given');
 ok(/name/.test(err(() => cleanLead({ name: ' ' }))) && /status/.test(err(() => cleanLead({ status: 'Won' as never }))) && /too long/.test(err(() => cleanLead({ notes: 'x'.repeat(10001) }))), 'mistakes are explained');

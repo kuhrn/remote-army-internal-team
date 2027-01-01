@@ -47,6 +47,9 @@ export const nextStatus = (now: LeadStatus, a: LeadActivity): LeadStatus => {
   return LEAD_STATUSES.indexOf(to) > LEAD_STATUSES.indexOf('Follow-up Needed') ? (now === 'Qualified' ? now : to) : (now === 'Replied' || now === 'Qualified' ? now : to);
 };
 
+/** The follow-up date to suggest after logging something: one that's due or late moves a week on. A note isn't contact, and a finished lead has nothing due. */
+export const nextFollowUp = (due: string | null, a: LeadActivity, status: LeadStatus, day: string, inAWeek: string) => (due && due <= day && a !== 'note' && !LEAD_DONE.includes(status) ? inAWeek : due);
+
 export const contactMissing = (l: Pick<Lead, 'email' | 'phone' | 'links'>) => !l.email && !l.phone && !l.links;
 /** The same rule as lead_keys_taken() in the database: same email, or without one the same name and company. */
 export const leadKey = (l: Pick<LeadFields, 'email' | 'name' | 'company'>) => l.email || `${l.name.toLowerCase()}|${(l.company ?? '').toLowerCase()}`;

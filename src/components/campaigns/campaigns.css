@@ -12,3 +12,8 @@
 .table td.camp-who { min-width: 130px; overflow-wrap: break-word; }
 .camp-tabs { max-width: 100%; overflow-x: auto; } .camp-tabs button { white-space: nowrap; flex-shrink: 0; }
 .table .camp-num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.camp-add input[type=email] { flex: 1 1 180px; width: auto; min-width: 0; max-width: 460px; }
+@media (max-width: 760px) {
+  .camp-tabs { flex-wrap: wrap; border-radius: 18px; overflow: visible; } .camp-tabs button { min-height: 36px; }
+  .camp-item .btn { min-height: 40px; }
+}

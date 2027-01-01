@@ -170,7 +170,7 @@ export default function App() {
       ] : []),
       ...(d.slug === LEAD_GEN ? [
         { key: `d/${d.slug}/leads`, label: 'Leads', icon: 'members' as IconName, sub: true, parent: `d/${d.slug}` },
-        { key: `d/${d.slug}/campaigns`, label: 'Campaigns', icon: 'marketing' as IconName, sub: true, parent: `d/${d.slug}` },
+        { key: `d/${d.slug}/campaigns`, label: 'Campaigns', icon: 'campaigns' as IconName, sub: true, parent: `d/${d.slug}` },
       ] : []),
     ]),
     ...(isAdmin ? [
@@ -287,7 +287,7 @@ function BlankPage({ title }: { title: string }) {
 }
 
 type IconName = 'overview' | 'marketing' | 'academy' | 'members' | 'enrollees' | 'lessons' | 'leads' | 'dept' | 'applications' | 'hr' | 'settings'
-  | 'docs' | 'cake' | 'clients' | 'staff';
+  | 'docs' | 'cake' | 'clients' | 'staff' | 'campaigns';
 /** Applications subpages (admin only): the hiring workspace, live from apps/hiring. */
 const HIRING_PAGES: { slug: string; label: string; icon: IconName }[] = [
   { slug: 'applicants', label: 'Applicants', icon: 'enrollees' },
@@ -310,6 +310,7 @@ const ICONS: Record<IconName, string> = {
   overview: 'M4 4h7v7H4zM13 4h7v4h-7zM13 10h7v10h-7zM4 13h7v7H4z',
   marketing: 'M4 10v4h3l6 4V6L7 10H4zM16 9a4 4 0 0 1 0 6M18.5 6.5a7.5 7.5 0 0 1 0 11',
   academy: 'M2 9l10-5 10 5-10 5-10-5zM6 11v5c0 1.5 2.7 3 6 3s6-1.5 6-3v-5',
+  campaigns: 'M21 3L10 14M21 3l-7 18-4-7-7-4z',
   members: 'M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01',
   enrollees: 'M9 4h6v3H9zM7 5H5v16h14V5h-2M9 12l2 2 4-4M9 17h6',
   lessons: 'M4 5a2 2 0 0 1 2-2h13v15H6a2 2 0 0 0-2 2V5zM4 20a2 2 0 0 0 2 2h13v-4M9 7h6M9 11h4',

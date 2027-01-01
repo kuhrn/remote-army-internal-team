@@ -31,7 +31,7 @@ export default function Nurture({ all, onChange }: { all: Campaign[]; onChange: 
       <div className="report small"><h5>How leads get here</h5>
         <p>By themselves, when they finish every step of a campaign without a reply. Their first email comes a month later.</p>
         <p>With <strong>Not now</strong>, in Today or on the lead’s page.</p>
-        <p>From the <a href="#/d/lead-generation/leads">Leads page</a>: filter, tick, then “Add to campaign…”.</p></div>
+        <p>From the <a className="link" href="#/d/lead-generation/leads">Leads page</a>: filter, tick, then “Add to campaign…”.</p></div>
       {old.map((x) => <a key={x.id} className="report camp-item camp-link" href={campaignLink({ campaign: x.id })}><div className="row-between"><span className="camp-who">{x.name}</span><StateBadge s={x.state} /></div></a>)}
       {making && <CampaignForm nurture onClose={() => setMaking(false)} onSaved={(id) => { window.location.hash = campaignLink({ campaign: id }); }} />}
     </div>

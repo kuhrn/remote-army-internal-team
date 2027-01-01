@@ -1,9 +1,9 @@
 import { useState } from 'react';
 import { BLANKS, CHANNELS, NURTURE_DAYS, PLAN_DAYS, type Campaign, type Channel, type Step } from '../../lib/campaigns';
 import { useApp } from '../../lib/context';
-import { Modal } from '../ui';
 import { Loaded } from '../hiring/common';
 import { useLoad } from '../leads/common';
+import { FormModal } from '../leads/dialogs';
 
 export const BLANKS_TEXT = `The dashboard fills in ${BLANKS.map((b) => `{${b}}`).join(', ')}.`;
 
@@ -11,15 +11,17 @@ export const BLANKS_TEXT = `The dashboard fills in ${BLANKS.map((b) => `{${b}}`)
 export default function CampaignForm({ c, nurture = !!c?.nurture, onClose, onSaved }: { c?: Campaign; nurture?: boolean; onClose: () => void; onSaved: (id: string) => void }) {
   const { backend, run } = useApp();
   const { data, error } = useLoad('templates', () => backend.messageTemplates());
-  const [name, setName] = useState(c?.name ?? (nurture ? 'Monthly nurture' : '')), [perDay, setPerDay] = useState(String(c?.per_day ?? 12)), [edited, setSteps] = useState<Step[] | null>(c?.steps ?? null);
+  const start = { name: c?.name ?? (nurture ? 'Monthly nurture' : ''), perDay: String(c?.per_day ?? 12) };
+  const [name, setName] = useState(start.name), [perDay, setPerDay] = useState(start.perDay), [edited, setSteps] = useState<Step[] | null>(null);
   const [busy, setBusy] = useState(false), [why, setWhy] = useState('');
   const started = !!c && c.state !== 'draft', fixed = started && !nurture, most = nurture ? 24 : 10;
+  const changed = name !== start.name || perDay !== start.perDay || !!edited;
   return (
-    <Modal title={nurture ? (c ? 'Edit nurture' : 'Set up nurture') : c ? 'Edit campaign' : 'New campaign'} onClose={onClose} wide>
+    <FormModal title={nurture ? (c ? 'Edit nurture' : 'Set up nurture') : c ? 'Edit campaign' : 'New campaign'} changed={changed} onClose={onClose}>{(close) => (
       <Loaded data={data} error={error}>{(all) => {
         // The templates whose name starts with "Nurture" are the starting emails of nurture; the others are for campaigns.
         const own = all.filter((t) => /^nurture/i.test(t.name) === nurture), templates = [...own, ...all.filter((t) => !own.includes(t))];
-        const steps = edited ?? (nurture ? (own.length ? own.slice(0, most) : [null]) : PLAN_DAYS.map((_, i) => own[i])).map((t, i) => ({ day: nurture ? 1 + NURTURE_DAYS * i : PLAN_DAYS[i], channel: 'email' as Channel, subject: t?.subject ?? '', body: t?.body ?? '' }));
+        const steps = edited ?? c?.steps ?? (nurture ? (own.length ? own.slice(0, most) : [null]) : PLAN_DAYS.map((_, i) => own[i])).map((t, i) => ({ day: nurture ? 1 + NURTURE_DAYS * i : PLAN_DAYS[i], channel: 'email' as Channel, subject: t?.subject ?? '', body: t?.body ?? '' }));
         const change = (at: number, x: Partial<Step>) => setSteps(steps.map((s, i) => (i === at ? { ...s, ...x } : s)));
         const save = async () => {
           setBusy(true); setWhy(''); let id = '';
@@ -47,10 +49,10 @@ export default function CampaignForm({ c, nurture = !!c?.nurture, onClose, onSav
             ))}
             {!fixed && steps.length < most && <button type="button" className="btn btn-ghost btn-sm lead-from" onClick={() => setSteps([...steps, { day: steps[steps.length - 1].day + (nurture ? NURTURE_DAYS : 7), channel: 'email', subject: '', body: '' }])}>+ Add {nurture ? 'email' : 'step'}</button>}
             {why && <p className="error" role="alert">{why}</p>}
-            <div className="row-end"><button type="button" className="btn btn-ghost" onClick={onClose}>Cancel</button><button className="btn btn-primary" disabled={busy}>{busy ? 'Saving…' : nurture ? 'Save nurture' : 'Save campaign'}</button></div>
+            <div className="row-end"><button type="button" className="btn btn-ghost" onClick={close}>Cancel</button><button className="btn btn-primary" disabled={busy}>{busy ? 'Saving…' : nurture ? 'Save nurture' : 'Save campaign'}</button></div>
           </form>
         );
       }}</Loaded>
-    </Modal>
+    )}</FormModal>
   );
 }

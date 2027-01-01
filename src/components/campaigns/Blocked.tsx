@@ -20,7 +20,7 @@ export default function Blocked() {
   return (
     <div className="stack">
       <p className="muted small">Their follow-ups stop at once and they can’t be added to any campaign. The list keeps the email, so it still works if the lead is deleted or imported again.</p>
-      <form className="enrollee-tools" onSubmit={(e) => { e.preventDefault(); add(); }}>
+      <form className="enrollee-tools camp-add" onSubmit={(e) => { e.preventDefault(); add(); }}>
         <input type="email" required maxLength={320} aria-label="Email address" placeholder="Email address of someone who opted out" value={email} onChange={(e) => setEmail(e.target.value)} /><button className="btn btn-primary btn-sm" disabled={busy}>Add</button>
       </form>
       <Loaded data={data} error={error}>{(list) => (list.length === 0 ? <Empty>Nobody yet.</Empty> : (

@@ -42,10 +42,12 @@ export interface TaskTemplate {
 export interface Metric {
   id: string; department_id: string; name: string; unit: string; period: Period;
   aggregation: Aggregation; higher_is_better: boolean; active: boolean; sort_order: number;
+  /** Set when the database counts this KPI from Leads and Campaigns (migration 0015); empty = linked tasks or typed in. */
+  auto?: string | null;
 }
 export interface Target { id: string; metric_id: string; period_start: string; period_end: string | null; target_value: number; set_by: string | null; created_at: string }
 /** task_id is set when the value came from finishing a KPI-linked task; null = admin's manual entry. */
-export interface MetricActual { id: string; metric_id: string; date: string; value: number; entered_by: string | null; task_id: string | null; created_at: string }
+export interface MetricActual { id: string; metric_id: string; date: string; value: number; entered_by: string | null; task_id: string | null; created_at: string; /** written by the database for an automatic KPI */ auto?: boolean }
 export interface Report {
   id: string; department_id: string; author_id: string; type: 'daily' | 'weekly'; report_date: string;
   done_today: string; blockers: string; next_steps: string; created_at: string; updated_at: string;

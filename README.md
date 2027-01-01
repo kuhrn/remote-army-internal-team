@@ -39,6 +39,7 @@ Open http://localhost:5173. With no Supabase keys set, the app runs in **demo mo
    12. `0012_leads_safer_log.sql`: replaces two functions of the Leads page, so a page left open can't undo a colleague's change; no data changes.
    13. `0013_campaigns.sql`: Lead Generation → Campaigns; five new tables, and a "do not contact" mark on leads. No existing data changes.
    14. `0014_nurture_results.sql`: nurture and results on the Campaigns page; two new columns and three message templates. No existing data changes.
+   15. `0015_lead_kpis.sql`: the Lead Generation KPI cards count themselves from Leads and Campaigns; three new columns and a timed job at 00:05 Manila. Numbers typed in earlier stay.
 3. Go to **Project Settings → API**. Copy the **Project URL** and the **anon public** key. Never copy the `service_role` key into this repo or the hosting settings.
 
 ### 2. Sign-in settings
@@ -207,7 +208,7 @@ The Academy tab lists members from the Notion database **VA Academy Members**. N
 - A lead's page shows its details and history. Status changes are written to the history by the database and can't be edited or removed.
 - **Import** has two ways in, and shows what it found before saving. **CSV file** (the default) reads what Notion exports, or this page's own export. **Notion key** reads the tracker straight from Notion: the person pastes the key of a read-only internal integration that the tracker is shared with. The key is used for that import only and is never saved. Leads already here (same email, or without one the same name and company) are skipped, never merged. The "Assigned To" column isn't imported.
 - Only Kern and the Lead Generation head can see or change leads. An import or a bulk change is one entry in the activity log.
-- The Lead Generation page and its Targets & KPIs are unchanged; KPIs are still entered by hand.
+- The Lead Generation page and its Targets & KPIs look the same. With `0015_lead_kpis.sql` the cards count themselves; see 3j.
 
 ### 3i. Lead Generation: Campaigns
 
@@ -220,7 +221,17 @@ The Academy tab lists members from the Notion database **VA Academy Members**. N
 - **Results**: people contacted, messages sent, replies, calls booked and clients for each campaign, from the lead's history. A result counts for the campaign that contacted the lead last; a status put back the same day doesn't count. Opens aren't tracked.
 - **Templates**: the five emails approved for 2026, the starting emails of nurture (their names start with "Nurture"; all approved), the footer that goes under every email (fill in the business address and how to opt out before sending real emails) and the Gmail account to send from.
 - **Do not contact** is kept by email, so it still works when a lead is deleted or imported again. The database keeps these rules, not only the page.
-- Same access as Leads. KPIs are still entered by hand.
+- Same access as Leads.
+
+### 3j. Lead Generation: KPIs that count themselves
+
+Migration `0015_lead_kpis.sql` makes the database fill in the Lead Generation KPI cards from Leads and Campaigns. There is no server program and no secret. The cards, targets and **Edit KPIs & targets** work as before.
+
+- A KPI is automatic when its `metrics.auto` column is set. The migration sets it by a word in the KPI's name; a KPI it doesn't recognise stays by hand. "Leads moved to next stage" is left by hand until it is renamed "New people contacted" (`deploy/local/lead-kpi-targets.sql` does that, with the proposed targets).
+- Each automatic KPI has one automatic number per week or month. It is rewritten at the end of every change to a lead or its history, and at 00:05 Manila by the `lead-kpis` timed job. It isn't written to the activity log.
+- What each one counts is in the guide (Leads → "Read the guide") and at the top of `lead_kpi_value` in the migration. Only what is logged in the dashboard counts; imported leads count from the day they are changed here.
+- On an automatic KPI, **Details** shows where the number comes from and has no field to type in. Don't link a task to an automatic KPI: its amount would be added on top.
+- To put one back to by hand: `update metrics set auto = null where name = '…'`. To make one automatic, set `auto` to one of the names the column allows.
 
 ### 4. Make Kern the admin
 

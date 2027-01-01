@@ -359,6 +359,9 @@ const lpLog = (await db.query(`select action, summary from activity_log where en
 ok(lpLog.some((r) => r.action === 'created' && /AB-12 · Bot practice recap/.test(r.summary)) && lpLog.some((r) => /AB-01: status in review, notes/.test(r.summary)), 'lesson changes appear in the Academy activity log');
 ok(lpLog.some((r) => r.summary === 'AB-01: content edited') && lpLog.some((r) => r.summary === 'AB-01: content restored'), 'edits and restores appear in the activity log');
 
+// Loaded here, not at the top: the KPI checks above type numbers in by hand, and from here on the database counts the Lead Generation KPIs itself.
+await db.exec(readFileSync(new URL('0015_lead_kpis.sql', root), 'utf8'));
+
 console.log('Leads (0011, 0012)');
 const lead = async (who, cols) => (await as(who, `insert into leads (${Object.keys(cols).join(', ')}) values (${Object.keys(cols).map((_, i) => `$${i + 1}`).join(', ')}) returning *`, Object.values(cols))).rows[0];
 const ana = await lead('mark', { name: ' Ana Cole ', company: 'Cole Realty', email: ' Ana@Cole.EXAMPLE ', phone: '', created_at: '2026-05-10T04:00:00Z', created_by: ids.kern });
@@ -505,5 +508,50 @@ await stat(N.fin, 'Closed'); ok((await res(nu)) === '3,5,2,1,1' && (await res(f1
 await go(nu, 'ended'); ok(!(await fails('mark', `insert into campaigns (name, nurture, steps) values ('Care 2', true, $1)`, [JSON.stringify(mails(1))])), 'after one ends, a new nurture list can be made');
 for (const who of ['carol', 'stranger']) ok(!!(await refused(who, `select campaign_not_now($1)`, [N.fin.id])) && !(await q1(who, `select nurture_ready() r`)).r.length, `${who} can’t use nurture`);
 ok(!!(await refused('mark', `select campaign_put(c, array[$1]::uuid[]) from campaigns c limit 1`, [N.fin.id])), 'the inner function isn’t open to anyone');
+
+console.log('Lead KPIs count themselves (0015)');
+const autos = (await db.query(`select name, auto from metrics where department_id = $1 order by name`, [D.lg])).rows;
+ok(autos.filter((m) => m.auto).length === autos.length - 1 && autos.find((m) => m.name === 'Leads moved to next stage').auto === null && autos.find((m) => m.name === 'New leads added').auto === 'leads_added',
+  'every Lead Generation KPI is matched by its name; “moved to next stage” waits for its new name');
+for (const who of ['mark', 'kern', 'carol']) ok(!!(await refused(who, `select lead_kpi_refresh()`)) && !!(await refused(who, `select lead_kpi_value('emails', current_date, current_date)`)), `${who} can’t run the counting by hand`);
+const logged = async () => (await db.query(`select count(*)::int n from activity_log where entity = 'actual'`)).rows[0].n, loggedBefore = await logged();
+await db.exec(`delete from leads`); // a clean start: everything below is counted exactly
+/** One KPI's number for the days around today, straight from the counting function. */
+const kv = async (kind) => { const v = (await db.query(`select lead_kpi_value($1, today_manila() - 3, today_manila() + 3) v`, [kind])).rows[0].v; return v == null ? null : Number(v); };
+/** The number on a KPI card: its automatic row for this week or month. */
+const card = async (name) => { const r = await q1('mark', `select a.value from metric_actuals a join metrics m on m.id = a.metric_id where m.name = $1 and a.auto order by a.date desc limit 1`, [name]); return r ? Number(r.value) : null; };
+const day = (n) => (db.query(`select (today_manila() + $1::int)::text d`, [n])).then((r) => r.rows[0].d);
+const [yesterday, today_, soon] = [await day(-1), await day(0), await day(2)];
+ok((await card('New leads added')) === 0 && (await card('Emails sent')) === 0 && (await card('Reply rate')) === null && (await kv('follow_ups')) === null, 'with no leads, counts are 0 and a percentage with nothing to measure stays empty');
+const K = {
+  onTime: await lead('mark', { name: 'K on time', email: 'a@k.example', company: 'K Co', niche: 'Real Estate', source: 'LinkedIn', next_follow_up: today_ }),
+  late: await lead('mark', { name: 'K late', email: 'b@k.example', next_follow_up: yesterday }),
+  unsent: await lead('mark', { name: 'K unsent', next_follow_up: yesterday }),
+  lost: await lead('mark', { name: 'K lost', next_follow_up: yesterday, status: 'Not Interested' }),
+  ahead: await lead('mark', { name: 'K ahead', next_follow_up: soon }),
+  old: await lead('mark', { name: 'K imported', created_at: '2026-05-10T04:00:00Z' }),
+};
+ok((await card('New leads added')) === 5 && (await kv('leads_added')) === 5 && (await kv('complete')) === 17, 'new leads are counted as they are added, an imported one on its first day; 1 of 6 is complete');
+const klog = (l, activity, status, seen, seenDue, next = null) => refused('mark', `select lead_log($1, $2, 'x', $3, $4, $5, $6)`, [l.id, activity, status, next, seen, seenDue]);
+await klog(K.onTime, 'email', 'Contacted - Email', 'New', today_, soon); await klog(K.late, 'email', 'Contacted - Email', 'New', yesterday, soon);
+ok((await card('Emails sent')) === 2 && (await kv('contacted')) === 2 && (await q1('mark', `select due::text d from lead_events where lead_id = $1 and activity = 'email'`, [K.late.id])).d === yesterday, 'a logged email counts at once, and keeps the follow-up date it was sent for');
+ok((await kv('follow_ups')) === 33, 'on schedule: 1 sent on its day, 1 sent late, 1 still not sent; a finished lead and a date still ahead don’t count');
+await klog(K.onTime, 'reply', 'Replied', 'Contacted - Email', soon);
+ok((await kv('reply_rate')) === 50 && (await kv('positive')) === 1 && (await kv('warm_replies')) === null, 'one of two people replied; a fresh reply isn’t judged as late yet');
+await klog(K.onTime, 'email', 'Replied', 'Replied', null);
+ok((await kv('warm_replies')) === 100 && (await card('Emails sent')) === 3 && (await kv('contacted')) === 2, 'answering it within a day counts; a second email isn’t a new person contacted');
+await klog(K.late, 'reply', 'Replied', 'Contacted - Email', soon); await db.query(`update lead_events set created_at = now() - interval '30 hours' where lead_id = $1 and activity = 'reply'`, [K.late.id]);
+ok((await kv('warm_replies')) === 50, 'a reply left unanswered for over a day counts against it');
+await as('mark', `select campaign_not_now($1)`, [K.late.id]);
+ok((await kv('positive')) === 1 && (await kv('reply_rate')) === 100, '“not now” is a reply, but not a positive one');
+await stat(K.onTime, 'Qualified'); await stat(K.onTime, 'Booked');
+ok((await kv('qualified')) === 1 && (await kv('booked')) === 1 && (await kv('clients')) === 0, 'moving a lead to Qualified and Booked counts once each');
+await stat(K.onTime, 'Replied'); ok((await kv('qualified')) === 0 && (await kv('booked')) === 0, 'a lead put back to an earlier status doesn’t count');
+await stat(K.onTime, 'Closed'); ok((await kv('clients')) === 1 && (await card('Conversions')) === 1, 'a client shows on the Conversions card');
+await as('kern', `update metrics set period = 'monthly' where name = 'Emails sent'`);
+ok(Number((await q1('kern', `select coalesce(sum(a.value), 0) s from metric_actuals a join metrics m on m.id = a.metric_id where m.name = 'Emails sent' and a.auto and a.date >= date_trunc('month', today_manila())::date`)).s) === 3, 'changing a KPI from weekly to monthly doesn’t count anything twice');
+ok((await db.query(`select 1 from metric_actuals where auto group by metric_id, date having count(*) > 1`)).rows.length === 0 && (await logged()) === loggedBefore, 'each card has one automatic number per period, and none of it fills the activity log');
+await as('kern', `update metrics set auto = null where name = 'Emails sent'`); await klog(K.ahead, 'email', 'Contacted - Email', 'New', soon, soon);
+ok((await card('Emails sent')) === 3, 'a KPI switched back to “by hand” is left alone');
 
 console.log(`\nAll ${passed} checks passed.`);

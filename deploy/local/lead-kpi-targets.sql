@@ -4,7 +4,8 @@
 -- Kern can set the same numbers by hand instead: Lead Generation → Edit KPIs & targets.
 
 -- One card is renamed: "moved to next stage" was never counted the same way twice.
-update metrics set name = 'New people contacted', unit = 'people'
+-- Under its new name the database counts it by itself (migration 0015).
+update metrics set name = 'New people contacted', unit = 'people', auto = 'contacted'
   where name = 'Leads moved to next stage' and department_id = (select id from departments where slug = 'lead-generation');
 
 -- Replies, qualified leads and calls are too few to judge by the week, so they are counted by the month.

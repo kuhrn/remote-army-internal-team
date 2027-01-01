@@ -14,21 +14,21 @@ export const STATUS_HELP: Record<LeadStatus, [means: string, next: string]> = {
   'Not Interested': ['They said no.', 'If they asked you to stop, also press “Do not contact”.'],
 };
 
-/** `counts`: what goes into the number. `look` and `to`: where Leads or Campaigns shows it. */
+/** `counts`: what goes into the number, in the words of supabase/migrations/0015_lead_kpis.sql, which does the counting. `look` and `to`: where Leads or Campaigns shows it. */
 export interface KpiHelp { counts: string; look: string; open: string; to: ['leads', { view?: 'follow-ups'; status?: LeadStatus; missing?: '1' }] | ['campaigns', { view: 'results' }] }
 /** By a word in the KPI's name, because an admin can rename a KPI. */
 const KPI_HELP: [RegExp, KpiHelp][] = [
-  [/new leads/i, { counts: 'Leads you added, by hand or by import.', look: 'The list shows the newest first, with the day each was added.', open: 'Open the list', to: ['leads', {}] }],
-  [/contacted|next stage/i, { counts: 'People you emailed or messaged for the first time.', look: 'A lead’s page shows its first contact date. Results counts the people each campaign contacted.', open: 'Open Results', to: ['campaigns', { view: 'results' }] }],
-  [/tracker/i, { counts: 'The share of leads that have an email, company, niche and lead source.', look: '“No contact info” lists the leads with nothing to reach them by. Fix those first.', open: 'Open those leads', to: ['leads', { missing: '1' }] }],
-  [/emails? sent/i, { counts: 'Every email you sent: first emails and follow-ups.', look: 'Results counts the messages each campaign sent. Add the emails you logged by hand.', open: 'Open Results', to: ['campaigns', { view: 'results' }] }],
-  [/reply rate/i, { counts: 'People who answered, divided by people contacted.', look: 'Results shows the replies of each campaign as a percentage.', open: 'Open Results', to: ['campaigns', { view: 'results' }] }],
-  [/positive/i, { counts: 'Replies that show interest: a question, a request for details, or a yes to a call.', look: 'Count the interested ones among the leads marked Replied.', open: 'Open replies', to: ['leads', { status: 'Replied' }] }],
-  [/qualified/i, { counts: 'People who replied and have a real need for a VA.', look: 'Leads with the status Qualified.', open: 'Open qualified leads', to: ['leads', { status: 'Qualified' }] }],
-  [/booked/i, { counts: 'Discovery calls that were booked.', look: 'Leads with the status Booked.', open: 'Open booked leads', to: ['leads', { status: 'Booked' }] }],
-  [/conversion|client/i, { counts: 'Leads that became clients.', look: 'Leads with the status Closed.', open: 'Open clients', to: ['leads', { status: 'Closed' }] }],
-  [/follow-?ups?/i, { counts: 'The share of follow-ups you sent on or before their date.', look: 'Follow-ups lists what’s overdue. Keep that list close to empty.', open: 'Open Follow-ups', to: ['leads', { view: 'follow-ups' }] }],
-  [/warm|24/i, { counts: 'The share of replies you answered within a day.', look: 'A lead’s history shows when they replied and when you answered.', open: 'Open replies', to: ['leads', { status: 'Replied' }] }],
+  [/new leads/i, { counts: 'Leads you added, by hand or by import. An imported lead counts on the day it was first added.', look: 'The list shows the newest first, with the day each was added.', open: 'Open the list', to: ['leads', {}] }],
+  [/contacted|next stage/i, { counts: 'People you emailed, messaged or called for the first time.', look: 'A lead’s page shows its first contact date. Results counts the people each campaign contacted.', open: 'Open Results', to: ['campaigns', { view: 'results' }] }],
+  [/tracker/i, { counts: 'The share of all leads that have an email, company, niche and lead source.', look: '“No contact info” lists the leads with nothing to reach them by. Fix those first.', open: 'Open those leads', to: ['leads', { missing: '1' }] }],
+  [/emails? sent/i, { counts: 'Every email you marked as sent or logged on a lead’s page: first emails and follow-ups.', look: 'Results shows the messages each campaign sent.', open: 'Open Results', to: ['campaigns', { view: 'results' }] }],
+  [/reply rate/i, { counts: 'People who replied, divided by the people you contacted in the same period.', look: 'Results shows the replies of each campaign as a percentage.', open: 'Open Results', to: ['campaigns', { view: 'results' }] }],
+  [/positive/i, { counts: 'People who replied, except those marked “Not now” or Not Interested.', look: 'Set Not Interested for a reply that says no, so it doesn’t count here.', open: 'Open replies', to: ['leads', { status: 'Replied' }] }],
+  [/qualified/i, { counts: 'Leads you moved to Qualified: they replied and have a real need for a VA. One put back to an earlier status doesn’t count.', look: 'Leads with the status Qualified.', open: 'Open qualified leads', to: ['leads', { status: 'Qualified' }] }],
+  [/booked/i, { counts: 'Leads you moved to Booked, when a discovery call is set.', look: 'Leads with the status Booked.', open: 'Open booked leads', to: ['leads', { status: 'Booked' }] }],
+  [/conversion|client/i, { counts: 'Leads you moved to Closed, when they became clients.', look: 'Leads with the status Closed.', open: 'Open clients', to: ['leads', { status: 'Closed' }] }],
+  [/follow-?ups?/i, { counts: 'Of the follow-ups that were due in the period, the share you sent on or before their date. Older overdue ones aren’t counted here.', look: 'Follow-ups lists what’s overdue. Keep that list close to empty.', open: 'Open Follow-ups', to: ['leads', { view: 'follow-ups' }] }],
+  [/warm|24/i, { counts: 'The share of replies you answered within a day: with an email, message, call or meeting, or by moving the lead on from Replied.', look: 'A lead’s history shows when they replied and when you answered.', open: 'Open replies', to: ['leads', { status: 'Replied' }] }],
 ];
 export const kpiHelp = (name: string): KpiHelp | undefined => KPI_HELP.find(([word]) => word.test(name))?.[1];
 

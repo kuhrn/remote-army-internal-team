@@ -35,6 +35,11 @@ Open http://localhost:5173. With no Supabase keys set, the app runs in **demo mo
    8. `0008_social_analytics.sql`: Social Analytics on the Marketing tab.
    9. `0009_lesson_plan.sql`: the VA Academy Lesson Plan (Academy → Lesson Plan); one new table, nothing existing changes.
    10. `0010_lesson_content.sql`: lets every lesson in the Lesson Plan be edited on the page (adds one column).
+   11. `0011_leads.sql`: Lead Generation → Leads, the lead tracker that replaces the Notion list; two new tables, nothing existing changes.
+   12. `0012_leads_safer_log.sql`: replaces two functions of the Leads page, so a page left open can't undo a colleague's change; no data changes.
+   13. `0013_campaigns.sql`: Lead Generation → Campaigns; five new tables, and a "do not contact" mark on leads. No existing data changes.
+   14. `0014_nurture_results.sql`: nurture and results on the Campaigns page; two new columns and three message templates. No existing data changes.
+   15. `0015_lead_kpis.sql`: the Lead Generation KPI cards count themselves from Leads and Campaigns; three new columns and a timed job at 00:05 Manila. Numbers typed in earlier stay.
 3. Go to **Project Settings → API**. Copy the **Project URL** and the **anon public** key. Never copy the `service_role` key into this repo or the hosting settings.
 
 ### 2. Sign-in settings
@@ -195,6 +200,39 @@ The Academy tab lists members from the Notion database **VA Academy Members**. N
    ```
    Optional: `EMPLOYEES_RANGE='Tab name'!A1:Z` if the employees aren't on the first tab.
 
+### 3h. Lead Generation: Leads
+
+**Lead Generation → Leads** keeps the leads in the dashboard instead of Notion. It needs migrations `0011_leads.sql` and `0012_leads_safer_log.sql`, and the `leads` server program for the Notion option of Import (`npx supabase functions deploy leads --project-ref <ref>`). There are no secrets to set.
+
+- **List** (search, filters, 50 a page), **Board** (a column per status) and **Follow-ups** (overdue, today, next 7 days). The nine statuses, niches and sources are the ones from the Notion "Lead Generation Tracker".
+- A lead's page shows its details and history. Status changes are written to the history by the database and can't be edited or removed.
+- **Import** has two ways in, and shows what it found before saving. **CSV file** (the default) reads what Notion exports, or this page's own export. **Notion key** reads the tracker straight from Notion: the person pastes the key of a read-only internal integration that the tracker is shared with. The key is used for that import only and is never saved. Leads already here (same email, or without one the same name and company) are skipped, never merged. The "Assigned To" column isn't imported.
+- Only Kern and the Lead Generation head can see or change leads. An import or a bulk change is one entry in the activity log.
+- The Lead Generation page and its Targets & KPIs look the same. With `0015_lead_kpis.sql` the cards count themselves; see 3j.
+
+### 3i. Lead Generation: Campaigns
+
+**Lead Generation → Campaigns** plans follow-ups for leads. It needs migrations `0013_campaigns.sql` and `0014_nurture_results.sql`; there are no secrets and no server program. **The dashboard sends nothing by itself**: it lists who to contact, opens Gmail with the message filled in, and the person marks it as sent.
+
+- **Today**: follow-ups that are due, then new leads up to the campaign's daily number, high priority first. "Mark as sent" appears only after the message was opened or copied.
+- **Campaigns**: a name, new leads a day, and 1 to 10 steps (email, LinkedIn message or call). A new one starts with days 1, 3, 7 and 14. Leads are added from the Leads page: filter, tick, **Add to campaign…**. After the start, steps can be reworded but not added or removed.
+- Follow-ups stop by themselves when the lead is Replied, Qualified, Booked, Closed or Not Interested, or marked **Do not contact**. A person is in one campaign at a time.
+- **Nurture**: one light email a month for leads who didn't reply or said "not now". There is one list at a time, with up to 24 emails; new ones can be added while it runs. Leads join by themselves a month after they finish a campaign without a reply, with **Not now** (Today, or the lead's page), or from the Leads page. Its number is the most emails a day in all.
+- **Results**: people contacted, messages sent, replies, calls booked and clients for each campaign, from the lead's history. A result counts for the campaign that contacted the lead last; a status put back the same day doesn't count. Opens aren't tracked.
+- **Templates**: the five emails approved for 2026, the starting emails of nurture (their names start with "Nurture"; all approved), the footer that goes under every email (fill in the business address and how to opt out before sending real emails) and the Gmail account to send from.
+- **Do not contact** is kept by email, so it still works when a lead is deleted or imported again. The database keeps these rules, not only the page.
+- Same access as Leads.
+
+### 3j. Lead Generation: KPIs that count themselves
+
+Migration `0015_lead_kpis.sql` makes the database fill in the Lead Generation KPI cards from Leads and Campaigns. There is no server program and no secret. The cards, targets and **Edit KPIs & targets** work as before.
+
+- A KPI is automatic when its `metrics.auto` column is set. The migration sets it by a word in the KPI's name; a KPI it doesn't recognise stays by hand. "Leads moved to next stage" is left by hand until it is renamed "New people contacted" (`deploy/local/lead-kpi-targets.sql` does that, with the proposed targets).
+- Each automatic KPI has one automatic number per week or month. It is rewritten at the end of every change to a lead or its history, and at 00:05 Manila by the `lead-kpis` timed job. It isn't written to the activity log.
+- What each one counts is in the guide (Leads → "Read the guide") and at the top of `lead_kpi_value` in the migration. Only what is logged in the dashboard counts; imported leads count from the day they are changed here.
+- On an automatic KPI, **Details** shows where the number comes from and has no field to type in. Don't link a task to an automatic KPI: its amount would be added on top.
+- To put one back to by hand: `update metrics set auto = null where name = '…'`. To make one automatic, set `auto` to one of the names the column allows.
+
 ### 4. Make Kern the admin
 
 1. In Supabase go to **Authentication → Users → Invite user** and enter Kern's email. Click the link in the email.
@@ -259,7 +297,7 @@ Suggested support@ conventions (set up in Google, not in this app): secondary ca
 
 - **Connecting is required.** After signing in, a department head sees only a "Connect your Google Calendar" screen. They sign in to Google, then choose which calendar is theirs. That can be a calendar inside the shared support@ account, e.g. "Academy – Carol", as long as they can add events to it. Admins (full access) are never blocked; connecting is optional for them.
 - **The database enforces it.** Without a working connection, a head's login can't read or change any department data. If someone removes the dashboard's access in their Google account, or it expires, they're asked to reconnect.
-- **Calendar → dashboard.** Events from yesterday to two weeks ahead are copied in and shown on the department tab ("Calendar · next 7 days"). An event titled with an owner tag, e.g. `[Carol] Mock interview batch 4`, becomes a task, once, assigned by the tag and due on the event's date. Moving the event moves the task's due date.
+- **Calendar → dashboard.** Events from yesterday to two weeks ahead are copied in and shown on the department tab ("Calendar · next 7 days"). An event titled with an owner tag, e.g. `[Carol] Mock interview batch 4`, becomes a task, once, assigned by the tag and due on the event's date. Moving the event moves the task's due date. Only events created on that calendar count: invites from other people's calendars are shown but never become tasks. A head's tags only create tasks in departments they head; an admin's tags can create them in any department.
 - **Dashboard → calendar.** Each person's tasks with a due date appear on their chosen calendar as all-day items, "☐ Task title". Ticking the task changes the item to "✅ Task title". Deleting or reassigning a task removes it from their calendar. Items deleted in Google come back on the next sync.
 - **Privacy.** Events marked private in Google show only as "Busy" and never become tasks. Only the person and admins can see someone's events. Google access tokens are stored where the app can't read them, not even admins.
 - **Managing it.** The **Calendar** button in the header shows your connection, lets you change calendar, sync now or disconnect. In **People & setup**, Kern sees everyone's calendar status and can **Reset calendar** for a person to make them reconnect. The Overview flags departments whose head hasn't connected.
@@ -312,7 +350,7 @@ Suggested support@ conventions (set up in Google, not in this app): secondary ca
 
 ```
 supabase/migrations/      database schema, access rules, cron, seed data
-supabase/functions/       admin-users (invite / deactivate), calendar (Google sync), social (Social Analytics sync), academy (Notion members, enrollees sheet and status), hr (Notion birthdays, client sheet)
+supabase/functions/       admin-users (invite / deactivate), calendar (Google sync), social (Social Analytics sync), academy (Notion members, enrollees sheet and status), hr (Notion birthdays, client sheet), leads (reads the Notion lead tracker for Import)
 src/lib/                  data layer (supabaseBackend.ts, demoBackend.ts), KPI maths, Manila time helpers
 src/components/           Overview, DepartmentView, Kpis, Tasks, Reports, Templates, Settings, Login
 src/styles.css            brand colours and liquid-glass styles
@@ -320,5 +358,7 @@ tests/db.test.mjs         database access and trigger tests
 tests/*-sync.test.ts      calendar and social sync tests with fake APIs
 tests/academy.test.ts     Academy members (Notion) and enrollees (Google Sheet) tests
 tests/lesson-plan.test.ts VA Academy Lesson Plan data and logic tests
+tests/leads.test.ts       Leads filters, statuses and CSV import/export tests
+tests/campaigns.test.ts   Campaigns messages, Gmail link and saving tests
 tests/hr.test.ts          Human Resource birthdays (Notion) and client directory (Google Sheet) tests
 ```

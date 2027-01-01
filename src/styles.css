@@ -582,20 +582,19 @@ input[type=range] { flex: 1; padding: 0; border: 0; background: transparent; box
 .side-link.in-section { background: rgba(var(--hl), 0.4); color: var(--ink); }
 .is-mini .side-link.side-sub { margin-left: 0; }
 @media (max-width: 760px) { .side-link.side-sub { margin-left: 0; } }
-/* Subpages are hidden until you hover the main page (Academy) or tab to it; they slide open below it. */
+/* Subpages are hidden until you click the main page (Academy); they slide open below it and stay open while you are in that section. */
 .side-group { display: flex; flex-direction: column; }
 .side-subs { display: grid; grid-template-rows: 0fr; opacity: 0; transition: grid-template-rows .2s ease, opacity .15s ease; }
 .side-subs > div { overflow: hidden; display: flex; flex-direction: column; gap: 2px; min-height: 0; }
 .side-subs > div > .side-link:first-child { margin-top: 2px; }
-.side-group:hover .side-subs, .side-group:has(:focus-visible) .side-subs { grid-template-rows: 1fr; opacity: 1; }
 .side-subs .side-link { visibility: hidden; transition: visibility 0s .2s, background-color .15s, color .15s; }
-.side-group:hover .side-subs .side-link, .side-group:has(:focus-visible) .side-subs .side-link { visibility: visible; transition-delay: 0s; }
-/* Phones: the bar runs sideways and there's no hover, so subpages show after their main page. */
+.side-group.is-open .side-subs { grid-template-rows: 1fr; opacity: 1; }
+.side-group.is-open .side-subs .side-link { visibility: visible; transition-delay: 0s; }
+/* Phones: the bar runs sideways, so an open section's subpages show after its main page. */
 @media (max-width: 760px) {
   .side-group, .side-subs > div { flex-direction: row; }
   .side-subs, .side-subs > div > .side-link:first-child { margin: 0; }
-  .side-subs { grid-template-rows: 1fr; opacity: 1; }
-  .side-subs .side-link { visibility: visible; }
+  .side-group:not(.is-open) .side-subs { display: none; }
 }
 
 /* Academy members: click-to-edit cells */
@@ -670,6 +669,7 @@ input[type=range] { flex: 1; padding: 0; border: 0; background: transparent; box
 .lp-filters select { width: auto; flex: 0 1 auto; }
 .lp-group + .lp-group { margin-top: 18px; }
 .lp-group-title { margin: 0 0 6px; font-size: 13px; }
+.lp-main > .row-end { margin-top: 14px; } /* the page buttons */
 .lp-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .lp-card { display: flex; gap: 14px; align-items: center; padding: 10px 12px; border-radius: 14px; cursor: pointer; border: 1px solid rgba(var(--line), .08); background: rgba(var(--hl), .25);
   transition: transform .15s ease, box-shadow .15s ease, background-color .15s ease, border-color .15s ease; }

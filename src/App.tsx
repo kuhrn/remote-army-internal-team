@@ -5,6 +5,7 @@ import { play } from './lib/sounds';
 import type { Store } from './lib/types';
 import { resetDemo } from './lib/demoBackend';
 import { fmtLongDay, today } from './lib/time';
+import { rememberPage, takePage } from './lib/afterLogin';
 import Login from './components/Login';
 import Overview from './components/Overview';
 import DepartmentView from './components/DepartmentView';
@@ -12,7 +13,15 @@ import Settings from './components/Settings';
 import AcademyMembers from './components/AcademyMembers';
 import Enrollees from './components/Enrollees';
 import LessonPlan from './components/LessonPlan';
+import Campaigns from './components/campaigns/Campaigns';
+import Leads from './components/leads/Leads';
 import Birthdays from './components/Birthdays';
+import HiringOverview from './components/hiring/HiringOverview';
+import Applicants from './components/hiring/Applicants';
+import HiringStages from './components/hiring/HiringStages';
+import HiringEmail from './components/hiring/HiringEmail';
+import HiringTeam from './components/hiring/HiringTeam';
+import HiringActivity from './components/hiring/HiringActivity';
 import { ClientDirectory, EmployeeDirectory } from './components/SheetDirectory';
 import AppearancePanel from './components/AppearancePanel';
 import { CalendarGate, CalendarPanel, needsCalendar } from './components/Calendar';
@@ -52,6 +61,11 @@ export default function App() {
   }, []);
 
   useEffect(() => { reload(); return backend.onAuthChange(reload); }, [reload]);
+  // Signed out on a page's address: remember the page, and open it once signed in.
+  useEffect(() => {
+    if (status === 'signed-out') rememberPage(hash);
+    if (status === 'ready') { const page = takePage(); if (page && !window.location.hash) window.location.hash = page; }
+  }, [status, hash]);
   // Back from Google's permission page: show the result and tidy the address bar.
   useEffect(() => {
     const q = new URLSearchParams(window.location.search);
@@ -65,6 +79,16 @@ export default function App() {
     }
     const cal = q.get('calendar');
     if (!cal) return;
+    if (cal === 'finish') {
+      // Take the one-time code out of the address bar first, then save the connection.
+      const code = q.get('code') ?? '', st = q.get('state') ?? '';
+      window.history.replaceState(null, '', window.location.pathname + window.location.hash);
+      backend.calendarFinish(code, st).then(
+        () => { setToast({ text: 'Google Calendar connected', kind: 'ok' }); reload(); },
+        (e) => setToast({ text: (e as Error).message || 'Connecting Google Calendar failed. Please try again.', kind: 'error' }),
+      );
+      return;
+    }
     const reasons: Record<string, string> = {
       denied: 'Google Calendar wasn’t connected (permission was not given).',
       expired: 'That connection link expired. Please try again.',
@@ -133,7 +157,7 @@ export default function App() {
   const myCal = ctx.store.calendarConnections.find((c) => c.user_id === ctx.store.me.id);
   // Sidebar, in this order: Overview, the departments (Marketing, Academy, Lead Generation),
   // then Applications and Human Resource (blank for now, admin only). People & setup sits apart at the bottom.
-  // Academy has "Members", "Enrollees" and "Lesson Plan" subpages right under it; Human Resource has
+  // Academy has "Members", "Enrollees" and "Lesson Plan" subpages right under it, Lead Generation "Leads" and "Campaigns"; Human Resource has
   // "Process Documents", "Birthdays", "Client Directory" and "Employee Directory".
   const tabs: Tab[] = [
     ...(isAdmin ? [{ key: 'overview', label: 'Overview', icon: 'overview' as IconName }] : []),
@@ -144,9 +168,14 @@ export default function App() {
         { key: `d/${d.slug}/enrollees`, label: 'Enrollees', icon: 'enrollees' as IconName, sub: true, parent: `d/${d.slug}` },
         { key: `d/${d.slug}/lesson-plan`, label: 'Lesson Plan', icon: 'lessons' as IconName, sub: true, parent: `d/${d.slug}` },
       ] : []),
+      ...(d.slug === LEAD_GEN ? [
+        { key: `d/${d.slug}/leads`, label: 'Leads', icon: 'members' as IconName, sub: true, parent: `d/${d.slug}` },
+        { key: `d/${d.slug}/campaigns`, label: 'Campaigns', icon: 'campaigns' as IconName, sub: true, parent: `d/${d.slug}` },
+      ] : []),
     ]),
     ...(isAdmin ? [
       { key: 'applications', label: 'Applications', icon: 'applications' as IconName },
+      ...HIRING_PAGES.map((p) => ({ key: `applications/${p.slug}`, label: p.label, icon: p.icon, sub: true, parent: 'applications' })),
       { key: 'hr', label: 'Human Resource', icon: 'hr' as IconName },
       ...HR_PAGES.map((p) => ({ key: `hr/${p.slug}`, label: p.label, icon: p.icon, sub: true, parent: 'hr' })),
     ] : []),
@@ -176,9 +205,9 @@ export default function App() {
               const link = <SideLink key={t.key} t={t} active={t.key === active} inSection={t.key === allTabs.find((x) => x.key === active)?.parent} mini={mini} />;
               const subs = tabs.filter((x) => x.parent === t.key);
               if (!subs.length) return link;
-              // Subpages stay hidden until the pointer is over the main page's link (or keyboard focus reaches it).
+              // Subpages show only while you are in that section: clicking the main page opens them.
               return (
-                <div key={t.key} className="side-group">
+                <div key={t.key} className={`side-group ${t.key === active || subs.some((x) => x.key === active) ? 'is-open' : ''}`}>
                   {link}
                   <div className="side-subs"><div>{subs.map((x) => <SideLink key={x.key} t={x} active={x.key === active} mini={mini} />)}</div></div>
                 </div>
@@ -214,7 +243,12 @@ export default function App() {
             <div className="card glass"><p>You don’t head any department yet. Ask Kern to add you to one.</p></div>
           ) : active === 'overview' ? <Overview />
             : active === 'settings' ? <Settings />
-            : active === 'applications' ? <BlankPage title="Applications" />
+            : active === 'applications' ? <HiringOverview />
+            : active === 'applications/applicants' ? <Applicants />
+            : active === 'applications/stages' ? <HiringStages />
+            : active === 'applications/email' ? <HiringEmail />
+            : active === 'applications/team' ? <HiringTeam />
+            : active === 'applications/activity' ? <HiringActivity />
             : active === 'hr' ? <BlankPage title="Human Resource" />
             : active === 'hr/birthdays' ? <Birthdays />
             : active === 'hr/client-directory' ? <ClientDirectory />
@@ -223,6 +257,8 @@ export default function App() {
             : active === `d/${ACADEMY}/members` ? <MembersPage />
             : active === `d/${ACADEMY}/enrollees` ? <Enrollees />
             : active === `d/${ACADEMY}/lesson-plan` ? <LessonPlan />
+            : active === `d/${LEAD_GEN}/leads` ? <Leads />
+            : active === `d/${LEAD_GEN}/campaigns` ? <Campaigns />
             : dept ? <DepartmentView dept={dept} /> : null}
         </main>
         </div>
@@ -251,7 +287,15 @@ function BlankPage({ title }: { title: string }) {
 }
 
 type IconName = 'overview' | 'marketing' | 'academy' | 'members' | 'enrollees' | 'lessons' | 'leads' | 'dept' | 'applications' | 'hr' | 'settings'
-  | 'docs' | 'cake' | 'clients' | 'staff';
+  | 'docs' | 'cake' | 'clients' | 'staff' | 'campaigns';
+/** Applications subpages (admin only): the hiring workspace, live from apps/hiring. */
+const HIRING_PAGES: { slug: string; label: string; icon: IconName }[] = [
+  { slug: 'applicants', label: 'Applicants', icon: 'enrollees' },
+  { slug: 'stages', label: 'Stages & emails', icon: 'members' },
+  { slug: 'email', label: 'Email settings', icon: 'docs' },
+  { slug: 'team', label: 'Hiring team', icon: 'staff' },
+  { slug: 'activity', label: 'Hiring activity', icon: 'lessons' },
+];
 /** Human Resource subpages (admin only, like the page itself). Process Documents is still empty. */
 const HR_PAGES: { slug: string; label: string; icon: IconName }[] = [
   { slug: 'process-documents', label: 'Process Documents', icon: 'docs' },
@@ -260,12 +304,13 @@ const HR_PAGES: { slug: string; label: string; icon: IconName }[] = [
   { slug: 'employee-directory', label: 'Employee Directory', icon: 'staff' },
 ];
 type Tab = { key: string; label: string; icon: IconName; sub?: boolean; parent?: string };
-const ACADEMY = 'academy-coaching';
+const ACADEMY = 'academy-coaching', LEAD_GEN = 'lead-generation';
 const deptIcon = (slug: string): IconName => (slug === 'marketing' ? 'marketing' : slug.startsWith('academy') ? 'academy' : slug.startsWith('lead') ? 'leads' : 'dept');
 const ICONS: Record<IconName, string> = {
   overview: 'M4 4h7v7H4zM13 4h7v4h-7zM13 10h7v10h-7zM4 13h7v7H4z',
   marketing: 'M4 10v4h3l6 4V6L7 10H4zM16 9a4 4 0 0 1 0 6M18.5 6.5a7.5 7.5 0 0 1 0 11',
   academy: 'M2 9l10-5 10 5-10 5-10-5zM6 11v5c0 1.5 2.7 3 6 3s6-1.5 6-3v-5',
+  campaigns: 'M21 3L10 14M21 3l-7 18-4-7-7-4z',
   members: 'M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01',
   enrollees: 'M9 4h6v3H9zM7 5H5v16h14V5h-2M9 12l2 2 4-4M9 17h6',
   lessons: 'M4 5a2 2 0 0 1 2-2h13v15H6a2 2 0 0 0-2 2V5zM4 20a2 2 0 0 0 2 2h13v-4M9 7h6M9 11h4',

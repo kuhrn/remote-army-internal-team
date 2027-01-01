@@ -1,4 +1,6 @@
 import type { CustomLesson, LessonPatch, LessonRecord } from './lessonPlan';
+import type { Lead, LeadCounts, LeadEvent, LeadFields, LeadImport, LeadList, LeadLog, LeadQuery } from './leads';
+import type { CampaignsApi } from './campaigns';
 import type { Birthday, BirthdayInput } from '../../supabase/functions/hr/birthdays';
 import type { ClientSheet } from '../../supabase/functions/hr/clientFields';
 export type { Birthday, BirthdayInput, ClientSheet };
@@ -40,10 +42,12 @@ export interface TaskTemplate {
 export interface Metric {
   id: string; department_id: string; name: string; unit: string; period: Period;
   aggregation: Aggregation; higher_is_better: boolean; active: boolean; sort_order: number;
+  /** Set when the database counts this KPI from Leads and Campaigns (migration 0015); empty = linked tasks or typed in. */
+  auto?: string | null;
 }
 export interface Target { id: string; metric_id: string; period_start: string; period_end: string | null; target_value: number; set_by: string | null; created_at: string }
 /** task_id is set when the value came from finishing a KPI-linked task; null = admin's manual entry. */
-export interface MetricActual { id: string; metric_id: string; date: string; value: number; entered_by: string | null; task_id: string | null; created_at: string }
+export interface MetricActual { id: string; metric_id: string; date: string; value: number; entered_by: string | null; task_id: string | null; created_at: string; /** written by the database for an automatic KPI */ auto?: boolean }
 export interface Report {
   id: string; department_id: string; author_id: string; type: 'daily' | 'weekly'; report_date: string;
   done_today: string; blockers: string; next_steps: string; created_at: string; updated_at: string;
@@ -151,7 +155,7 @@ export type MetricInput = Omit<Metric, 'id'> & { id?: string };
 export type TemplateInput = Omit<TaskTemplate, 'id'> & { id?: string };
 export type DepartmentInput = Omit<Department, 'id'> & { id?: string };
 
-export interface Backend {
+export interface Backend extends CampaignsApi {
   mode: 'demo' | 'live';
   currentUserId(): Promise<string | null>;
   onAuthChange(cb: () => void): () => void;
@@ -188,6 +192,8 @@ export interface Backend {
   saveRoleName(r: RoleNameInput): Promise<void>;
   /** Google Calendar: returns the Google sign-in URL (demo mode connects instantly and returns null). */
   calendarConnect(returnTo: string): Promise<string | null>;
+  /** Back from Google: saves the connection, only if the signed-in person started it. */
+  calendarFinish(code: string, state: string): Promise<void>;
   calendarList(): Promise<CalendarChoice[]>;
   calendarChoose(calendarId: string): Promise<void>;
   /** Sync now: yourself, someone else (admin), or 'all' (admin). */
@@ -212,6 +218,24 @@ export interface Backend {
   socialConnect(platform: SocialPlatform, returnTo: string): Promise<string | null>;
   socialDisconnect(platform: SocialPlatform): Promise<void>;
   updateSocialAccount(id: string, patch: Partial<Pick<SocialAccount, 'handle' | 'display_name'>>): Promise<void>;
+  /** Lead Generation → Leads (Kern and the Lead Generation head only). `size` rows a page. */
+  leads(q: LeadQuery, page: number, size?: number): Promise<LeadList>;
+  leadCounts(): Promise<LeadCounts>;
+  lead(id: string): Promise<{ lead: Lead; events: LeadEvent[] } | null>;
+  leadWithEmail(email: string): Promise<Lead | null>;
+  addLead(l: LeadFields): Promise<Lead>;
+  /** Changes the leads with these ids, or every lead that matches a filter. Returns how many. */
+  updateLeads(which: string[] | LeadQuery, patch: Partial<LeadFields>): Promise<number>;
+  deleteLead(id: string): Promise<void>;
+  logLead(id: string, entry: LeadLog): Promise<void>;
+  deleteLeadEvent(id: string): Promise<void>;
+  /** Every lead that matches, for the CSV. */
+  exportLeads(q: LeadQuery): Promise<Lead[]>;
+  /** The keys (see leadKey) of leads that are already here. */
+  leadKeysTaken(keys: string[]): Promise<string[]>;
+  /** Every row of the Notion lead tracker, column names first. The key is used for this read only and never saved. */
+  notionLeads(key: string, progress: (read: number) => void): Promise<string[][]>;
+  importLeads(rows: LeadImport[], progress: (done: number) => void): Promise<void>;
   /** Academy members from Notion (Kern and the Academy head only), and adding one (written to Notion). */
   academyMembers(): Promise<{ members: AcademyMember[]; topics: string[] }>;
   addAcademyMember(m: AcademyMemberInput): Promise<AcademyMember>;
@@ -241,6 +265,9 @@ export interface Backend {
   lessonPlan(): Promise<LessonRecord[]>;
   saveLesson(lessonId: string, patch: LessonPatch): Promise<LessonRecord>;
   addLesson(lessonId: string, lesson: CustomLesson): Promise<LessonRecord>;
+  /** Applications tab (admin only): reads or changes something in the hiring app; hiringFile returns a file. */
+  hiring<T>(r: import('./hiring').HiringRequest | FormData): Promise<T>;
+  hiringFile(r: import('./hiring').HiringRequest): Promise<Blob>;
   setUserDepartments(userId: string, departmentIds: string[]): Promise<void>;
   updateProfile(userId: string, patch: Partial<Pick<Profile, 'full_name' | 'role' | 'role_name_id'>>): Promise<void>;
 }

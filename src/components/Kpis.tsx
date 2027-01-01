@@ -32,7 +32,7 @@ export default function Kpis({ dept }: { dept: Department }) {
                 <Progress value={k.progress} tone={k.progress != null && k.progress >= 1 ? 'ok' : undefined} />
                 <div className="kpi-foot">
                   <span className="muted small">{periodLabel[m.period]}{!m.higher_is_better ? ' · lower is better' : ''}{pct != null ? ` · ${pct}%` : ''}</span>
-                  <button className="link small" onClick={() => setDetails(m)}>{isAdmin ? 'Details · Enter' : 'Details'}</button>
+                  <button className="link small" onClick={() => setDetails(m)}>{isAdmin && !m.auto ? 'Details · Enter' : 'Details'}</button>
                 </div>
               </div>
             );
@@ -53,7 +53,7 @@ function KpiDetails({ metric, onClose }: { metric: Metric; onClose: () => void }
   const rows = store.actuals.filter((a) => a.metric_id === metric.id && a.date >= s && a.date <= e)
     .sort((a, b) => b.date.localeCompare(a.date) || b.created_at.localeCompare(a.created_at));
   const linked = store.tasks.filter((t) => t.metric_id === metric.id && t.status !== 'done');
-  const how = { sum: 'Everything below is added up.', average: 'The entries below are averaged.', latest: 'The most recent entry counts.' }[metric.aggregation];
+  const how = metric.auto ? 'Counted automatically from Leads and Campaigns. It updates after every change there.' : { sum: 'Everything below is added up.', average: 'The entries below are averaged.', latest: 'The most recent entry counts.' }[metric.aggregation];
   const range = metric.period === 'daily' ? fmtDay(s) : `${fmtDay(s)} – ${fmtDay(e)}`;
 
   const [date, setDate] = useState(day);
@@ -83,10 +83,10 @@ function KpiDetails({ metric, onClose }: { metric: Metric; onClose: () => void }
                   <span className="grow">
                     {a.task_id
                       ? <>Task <strong>“{task?.title ?? 'a completed task'}”</strong> finished by {who?.full_name ?? 'someone'}</>
-                      : <>Entered by {who?.full_name ?? 'admin'}</>}
-                    <span className="muted"> · {fmtDay(a.date)}</span>
+                      : a.auto ? <>Counted from Leads and Campaigns since {fmtDay(a.date)}</> : <>Entered by {who?.full_name ?? 'admin'}</>}
+                    {!a.auto && <span className="muted"> · {fmtDay(a.date)}</span>}
                   </span>
-                  {isAdmin && !a.task_id && <button className="link small danger" onClick={() => run(() => backend.deleteActual(a.id), 'Entry removed')}>Remove</button>}
+                  {isAdmin && !a.task_id && !a.auto && <button className="link small danger" onClick={() => run(() => backend.deleteActual(a.id), 'Entry removed')}>Remove</button>}
                 </li>
               );
             })}
@@ -102,7 +102,9 @@ function KpiDetails({ metric, onClose }: { metric: Metric; onClose: () => void }
           </details>
         )}
 
-        {isAdmin ? (
+        {metric.auto ? (
+          <p className="muted small">This KPI counts itself, so there’s nothing to enter. The guide on the Leads page says what goes into it.</p>
+        ) : isAdmin ? (
           <form className="stack editor" onSubmit={async (ev) => {
             ev.preventDefault();
             await run(() => backend.saveActual(metric.id, date, Number(value)), 'Saved');

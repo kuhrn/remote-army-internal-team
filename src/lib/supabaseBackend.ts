@@ -1,12 +1,19 @@
 import { validatePatch } from './lessonPlan';
 
+const LEAD_COLS = 'id,name,company,email,phone,links,country,niche,source,priority,status,notes,first_contact,next_follow_up,owner,do_not_contact,created_by,created_at,updated_at';
 const LESSON_COLS = 'lesson_id,status,owner,notes,asset_url,custom,content,updated_at';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import type { Backend, SocialData, Store } from './types';
 import { addDays, today } from './time';
+import { supabaseCampaigns } from './supabaseCampaigns';
+import { chunks, fetchAll } from './fetchAll';
+import { LEADS_PER_PAGE, cleanLead, leadFilter, leadSort, leadTarget, type Lead, type LeadList } from './leads';
 
 const HISTORY_DAYS = 180; // how far back the dashboard loads completed tasks, actuals and reports
 const SOCIAL_DAYS = 400;  // Social Analytics history (a year plus the previous period for comparisons)
+
+/** On the first page, also ask for the total so fetchAll knows when it has every row. */
+const cnt = (first: boolean) => (first ? { count: 'exact' as const } : undefined);
 
 async function must<T>(p: PromiseLike<{ data: T; error: { message: string } | null }>): Promise<T> {
   const { data, error } = await p;
@@ -55,17 +62,17 @@ export function createSupabaseBackend(url: string, anonKey: string): Backend {
         must(sb.from('profiles').select('*').order('full_name')),
         must(sb.from('departments').select('*').order('sort_order')),
         must(sb.from('department_heads').select('department_id,user_id')),
-        must(sb.from('tasks').select('*').or(`status.neq.done,completed_at.gte.${sinceIso}`).order('created_at').limit(5000)),
+        fetchAll((f, t, first) => sb.from('tasks').select('*', cnt(first)).or(`status.neq.done,completed_at.gte.${sinceIso}`).order('created_at').order('id').range(f, t)),
         must(sb.from('task_templates').select('*').order('sort_order')),
         must(sb.from('metrics').select('*').order('sort_order')),
         must(sb.from('targets').select('*').order('period_start')),
-        must(sb.from('metric_actuals').select('*').gte('date', since).limit(10000)),
-        must(sb.from('reports').select('*').gte('report_date', since).order('report_date', { ascending: false })),
+        fetchAll((f, t, first) => sb.from('metric_actuals').select('*', cnt(first)).gte('date', since).order('date').order('id').range(f, t)),
+        fetchAll((f, t, first) => sb.from('reports').select('*', cnt(first)).gte('report_date', since).order('report_date', { ascending: false }).order('id').range(f, t)),
         must(sb.from('activity_log').select('*').order('created_at', { ascending: false }).limit(300)),
-        must(sb.from('inbox_activity').select('*').gte('date', since).order('date', { ascending: false })),
+        fetchAll((f, t, first) => sb.from('inbox_activity').select('*', cnt(first)).gte('date', since).order('date', { ascending: false }).order('id').range(f, t)),
         must(sb.from('role_names').select('*').order('sort_order')),
         must(sb.from('calendar_connections').select('*')),
-        must(sb.from('calendar_events').select('*').gte('start_date', addDays(day, -1)).order('start_date').order('starts_at')),
+        fetchAll((f, t, first) => sb.from('calendar_events').select('*', cnt(first)).gte('start_date', addDays(day, -1)).order('start_date').order('starts_at').order('id').range(f, t)),
       ]);
       const me = (profiles as Store['profiles']).find((p) => p.id === uid);
       if (!me) throw new Error('Your profile was not found. Ask Kern to invite you again.');
@@ -137,6 +144,7 @@ export function createSupabaseBackend(url: string, anonKey: string): Backend {
       if (remove.length) await must(sb.from('department_heads').delete().eq('user_id', userId).in('department_id', remove));
     },
     async calendarConnect(returnTo) { return (await calendarFn(sb, { action: 'connect_url', return_to: returnTo })).url as string; },
+    async calendarFinish(code, state) { await calendarFn(sb, { action: 'finish', code, state }); },
     async calendarList() { return (await calendarFn(sb, { action: 'calendars' })).calendars; },
     async calendarChoose(calendar_id) { await calendarFn(sb, { action: 'choose', calendar_id }); },
     async calendarSync(user_id) { await calendarFn(sb, { action: 'sync', user_id }); },
@@ -182,6 +190,60 @@ export function createSupabaseBackend(url: string, anonKey: string): Backend {
       if (error) throw new Error(error.code === '23505' ? `${lesson_id} was just taken. Try again.` : error.message);
       return data;
     },
+    async leads(q, page, size = LEADS_PER_PAGE): Promise<LeadList> {
+      const { data, error, count } = await leadSort(leadFilter(sb.from('leads').select(LEAD_COLS, { count: 'exact' }), q, today(), addDays(today(), 7)), q).range((page - 1) * size, page * size - 1);
+      if (error?.code === 'PGRST103' && page > 1) return this.leads(q, 1, size); // past the end: the list got shorter
+      if (error) throw new Error(error.message);
+      return { rows: data as Lead[], total: count ?? 0, page, pages: Math.max(1, Math.ceil((count ?? 0) / size)) };
+    },
+    async leadCounts() { return await must(sb.rpc('lead_counts')); },
+    ...supabaseCampaigns(sb),
+    async lead(id) {
+      if (!/^[0-9a-f-]{36}$/i.test(id)) return null; // a mistyped link
+      const [lead, events] = await Promise.all([
+        must(sb.from('leads').select(LEAD_COLS).eq('id', id).maybeSingle()),
+        must(sb.from('lead_events').select('*').eq('lead_id', id).order('created_at', { ascending: false }).limit(500)),
+      ]);
+      return lead ? { lead: lead as unknown as Lead, events: events ?? [] } : null;
+    },
+    async leadWithEmail(email) { return (await must(sb.from('leads').select(LEAD_COLS).eq('email', email.trim().toLowerCase()).limit(1).maybeSingle())) as unknown as Lead | null; },
+    async addLead(l) { return (await must(sb.from('leads').insert(cleanLead(l)).select(LEAD_COLS).single())) as unknown as Lead; },
+    async updateLeads(which, patch) {
+      const { error, count } = await leadTarget(sb.from('leads').update(cleanLead(patch), { count: 'exact' }), which, today(), addDays(today(), 7));
+      if (error) throw new Error(error.message);
+      if (!count) throw new Error('Nothing was changed. The lead may have been deleted.');
+      return count;
+    },
+    async deleteLead(id) { await must(sb.from('leads').delete().eq('id', id)); },
+    async logLead(id, e) { await must(sb.rpc('lead_log', { p_lead: id, p_activity: e.activity, p_body: e.body, p_status: e.status, p_follow_up: e.next_follow_up || null, p_seen_status: e.seen.status, p_seen_follow_up: e.seen.next_follow_up })); },
+    async deleteLeadEvent(id) { await must(sb.from('lead_events').delete().eq('id', id)); },
+    async exportLeads(q) { return await fetchAll<Lead>((f, t, first) => leadSort(leadFilter(sb.from('leads').select(LEAD_COLS, cnt(first)), q, today(), addDays(today(), 7)), q).range(f, t)); },
+    async leadKeysTaken(keys) { return (await must(sb.rpc('lead_keys_taken', { keys }))) ?? []; },
+    async notionLeads(key, progress) {
+      const rows: string[][] = []; let at: { source?: string; cursor?: string } = {};
+      for (;;) {
+        const { data, error } = await sb.functions.invoke('leads', { body: { key, ...at } });
+        if (error || data?.error) throw new Error(data?.error ?? (await readFnError(error)));
+        if (!rows.length) rows.push(data.columns);
+        rows.push(...data.rows); progress(rows.length - 1);
+        if (!data.next) return rows;
+        at = { source: data.source, cursor: data.next };
+      }
+    },
+    async importLeads(rows, progress) {
+      let done = 0; // a file that stops halfway can be imported again: the leads already here are skipped
+      for (const part of chunks(rows, 500)) { const day = new Date().toISOString(); await must(sb.from('leads').insert(part.map((r) => ({ ...r, created_at: r.created_at ?? day })))); progress(done += part.length); }
+    },
+    async hiring(body) {
+      const { data, error } = await sb.functions.invoke('hiring', { body: body as FormData });
+      if (error || data?.error) throw new Error(data?.error ?? (await readFnError(error)));
+      return data;
+    },
+    async hiringFile(body) {
+      const { data, error } = await sb.functions.invoke('hiring', { body: { ...body } });
+      if (error) throw new Error(await readFnError(error));
+      return data as Blob;
+    },
     async birthdays() { return (await hrFn(sb, { action: 'birthdays' })).birthdays; },
     async addBirthday(birthday) { return (await hrFn(sb, { action: 'birthday_create', birthday })).birthday; },
     async updateBirthday(id, patch) { return (await hrFn(sb, { action: 'birthday_update', id, patch })).birthday; },
@@ -206,14 +268,17 @@ async function loadSocial(sb: SupabaseClient, day: string): Promise<SocialData |
   const sinceIso = new Date(Date.now() - SOCIAL_DAYS * 864e5).toISOString();
   const [accounts, daily, posts, responses, leads, runs] = await Promise.all([
     must(sb.from('social_accounts').select('*').order('sort_order')),
-    must(sb.from('social_daily_metrics').select('*').gte('date', since).order('date').limit(20000)),
-    must(sb.from('social_posts').select('*').gte('posted_at', sinceIso).order('posted_at', { ascending: false }).limit(3000)),
-    must(sb.from('social_responses').select('*').gte('received_at', sinceIso).order('received_at', { ascending: false }).limit(5000)),
-    must(sb.from('social_leads').select('*').order('date', { ascending: false }).limit(2000)),
+    fetchAll((f, t, first) => sb.from('social_daily_metrics').select('*', cnt(first)).gte('date', since).order('date').order('id').range(f, t)),
+    fetchAll((f, t, first) => sb.from('social_posts').select('*', cnt(first)).gte('posted_at', sinceIso).order('posted_at', { ascending: false }).order('id').range(f, t), 3000),
+    fetchAll((f, t, first) => sb.from('social_responses').select('*', cnt(first)).gte('received_at', sinceIso).order('received_at', { ascending: false }).order('id').range(f, t), 5000),
+    fetchAll((f, t, first) => sb.from('social_leads').select('*', cnt(first)).order('date', { ascending: false }).order('id').range(f, t), 2000),
     must(sb.from('sync_runs').select('*').order('started_at', { ascending: false }).limit(20)),
   ]);
   const ids = (posts as { id: string }[]).map((p) => p.id);
-  const postMetrics = ids.length ? await must(sb.from('social_post_metrics').select('*').in('post_id', ids.slice(0, 1000)).order('date')) : [];
+  // Metrics for the 1,000 newest posts. Ids go in the URL, so ask in groups of 100.
+  const postMetrics = (await Promise.all(chunks(ids.slice(0, 1000), 100).map((group) =>
+    fetchAll((f, t, first) => sb.from('social_post_metrics').select('*', cnt(first)).in('post_id', group).order('date').order('id').range(f, t)))))
+    .flat().sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
   return { accounts, daily, posts, postMetrics, responses, leads, runs } as SocialData;
 }
 

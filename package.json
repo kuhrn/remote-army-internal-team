@@ -9,11 +9,16 @@
     "preview": "vite preview",
     "test:db": "node tests/db.test.mjs",
     "test:calendar": "node tests/calendar-sync.test.ts",
-    "test": "npm run test:db && npm run test:calendar && npm run test:social && npm run test:academy && npm run test:lessons && npm run test:hr",
+    "test": "npm run test:db && npm run test:calendar && npm run test:social && npm run test:academy && npm run test:lessons && npm run test:leads && npm run test:campaigns && npm run test:hr && npm run test:fetch && npm run test:hiring && npm run test:careers",
     "test:social": "node tests/social-sync.test.ts",
     "test:academy": "node tests/academy.test.ts",
     "test:lessons": "node tests/lesson-plan.test.ts",
-    "test:hr": "node tests/hr.test.ts"
+    "test:leads": "node tests/leads.test.ts",
+    "test:campaigns": "node tests/campaigns.test.ts",
+    "test:hr": "node tests/hr.test.ts",
+    "test:fetch": "node tests/fetch-all.test.ts",
+    "test:hiring": "node tests/hiring.test.ts",
+    "test:careers": "node tests/careers.test.ts"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.49.0",

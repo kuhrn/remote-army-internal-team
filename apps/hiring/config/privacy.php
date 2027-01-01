@@ -1,0 +1,51 @@
+<?php
+
+return [
+    'version' => env('PRIVACY_NOTICE_VERSION', '2026-12-application-v3'),
+    'controller_name' => 'Remote Army Philippines',
+    'controller_note' => 'Remote Army Philippines is the organization currently named for this demo application. The final legal/business identity and operating arrangement should be confirmed before production.',
+    'contact_label' => 'Privacy Contact / Data Protection Contact',
+    'contact_value' => 'REQUIRES PRODUCTION CONFIGURATION',
+    'form_intro' => 'Remote Army Philippines processes this application under the Data Privacy Act of 2012 (RA 10173) and National Privacy Commission rules.',
+    'form_processing_summary' => 'We use it for application review, selection, recruitment administration, interview coordination, related communications, and necessary records.',
+    'form_collected_summary' => 'Contact details, desired role, experience, expertise, job preferences, availability, expected rate, employment, internet-speed evidence, résumé, optional portfolio, a link to your 2-minute video, software knowledge, personal reflection, and consent records.',
+    'form_access_summary' => 'Authorized Remote Army PH personnel and relevant service providers.',
+    'form_security_retention_summary' => 'Reasonable safeguards apply. We retain data only as needed for application, recruitment, legal, or operational purposes; the final schedule is for production confirmation.',
+    'form_rights_summary' => 'You may request information, access, correction, objection, withdrawal where applicable, erasure/blocking where applicable, or National Privacy Commission review.',
+    'required_consent_label' => 'Required application and recruitment processing consent',
+    'required_consent_text' => 'I have read and understood the Privacy Notice and consent to Remote Army Philippines collecting, storing, using, and processing the personal information I provide for purposes related to my Remote Army PH application, evaluation, candidate selection, recruitment administration, communications, coordination, and related operational activities.',
+    'marketing_consent_label' => 'Optional marketing communications',
+    'marketing_consent_text' => 'I would also like to receive updates, announcements, events, programs, community opportunities, and other relevant communications from Remote Army PH.',
+    'marketing_helper' => 'Optional. You may withdraw your consent or unsubscribe from marketing communications at any time. This will not affect your application, selection, or hiring process.',
+    'operational_communications' => [
+        'Application confirmations and application-related questions',
+        'Application review, candidate selection, and interview coordination',
+        'Interview schedules and recruitment next steps',
+    ],
+    'collected_information' => [
+        'Full name, email address, and WhatsApp number',
+        'Desired job role, work and Virtual Assistant experience, expertise, and job preferences',
+        'Weekly availability, expected hourly rate, and current employment details',
+        'Internet-speed screenshot, PDF résumé, optional portfolio attachment, and a Google Drive link to your 2-minute video',
+        'Software and tool knowledge, personal reflection, and consent records',
+    ],
+    'purposes' => [
+        'Receive and manage applications',
+        'Evaluate applicant suitability and readiness and support candidate selection',
+        'Communicate application results, next steps, and interview coordination',
+        'Administer recruitment and maintain necessary hiring records',
+        'Improve and report on recruitment using appropriate administrative information',
+    ],
+    'authorized_access' => [
+        'Authorized Remote Army Philippines personnel',
+        'Authorized Remote Army PH hiring personnel',
+        'Authorized service providers supporting the application, technology, storage, or communications operations',
+    ],
+    'rights' => [
+        'Be informed about how your personal information is used',
+        'Request access to or correction of your personal information',
+        'Object to processing or withdraw consent where processing is based on consent',
+        'Request erasure or blocking where applicable',
+        'File a complaint with the National Privacy Commission',
+    ],
+];

@@ -1,0 +1,10 @@
+# Local trial on your own computer: plain http on localhost, and every email is caught by Mailpit instead of sent.
+services:
+  web:
+    ports: !override ["127.0.0.1:8080:8080", "127.0.0.1:8081:8081"]
+  migrate:
+    environment: { LOCAL: "1" }
+  mail:
+    image: axllent/mailpit:v1.29
+    restart: unless-stopped
+    ports: ["127.0.0.1:8035:8025"]

@@ -5,6 +5,11 @@ import type { Birthday, ClientSheet, EnrolleeSheet, EnrolleeStatusResult, Academ
 import { addDays, dayOfWeek, manilaDay, today, weekStart } from './time';
 import { alreadyMember, cleanEnrollee, duplicateRow, enrolleeToMember } from '../../supabase/functions/academy/sheets';
 import { validatePatch, type LessonRecord } from './lessonPlan';
+import { demoCsv, demoHiring } from './demoHiring';
+import { CAMPAIGNS_KEY, demoCampaigns } from './demoCampaigns';
+import { sampleLeads } from './demoLeads';
+import { ANY_LEAD, LEADS_PER_PAGE, LEAD_CHANGED, LEAD_STATUSES, cleanLead, compareLeads, contactMissing, leadKey, matchesLead, type Lead, type LeadEvent, type LeadFields, type LeadQuery } from './leads';
+import type { HiringRequest } from './hiring';
 import { validate as validateBirthday, type BirthdayInput } from '../../supabase/functions/hr/birthdays';
 import { cleanCell, cleanClient, cleanFieldName, rowLabel } from '../../supabase/functions/hr/clientFields';
 
@@ -12,6 +17,7 @@ const KEY = 'ra-dashboard-demo-v11';
 const USER_KEY = 'ra-dashboard-demo-user';
 const ACADEMY_KEY = 'ra-dashboard-demo-academy-v1';
 const ENROLLEES_KEY = 'ra-dashboard-demo-enrollees-v1';
+const LEADS_KEY = 'ra-dashboard-demo-leads-v1';
 const LESSONS_KEY = 'ra-dashboard-demo-lesson-plan-v1';
 const BIRTHDAYS_KEY = 'ra-dashboard-demo-birthdays-v2';
 const CLIENTS_KEY = 'ra-dashboard-demo-clients-v2';
@@ -354,6 +360,29 @@ export function createDemoBackend(): Backend {
   const calendarOk = (id: string | null) => db.calendarConnections.some((c) => c.user_id === id && c.status === 'connected');
   const canAccess = (deptId: string) => !!me() && (isAdmin() || (calendarOk(userId) && db.heads.some((h) => h.user_id === userId && h.department_id === deptId)));
   const deny = (): never => { throw new Error('You do not have access to do that.'); };
+  // Leads, with the rules of 0011_leads.sql.
+  const leadsDb = (): { leads: Lead[]; events: LeadEvent[] } => {
+    const d = db.departments.find((x) => x.slug === 'lead-generation');
+    if (!d || !canAccess(d.id)) throw new Error('You don’t have access to the leads.');
+    const raw = localStorage.getItem(LEADS_KEY); if (raw) return JSON.parse(raw);
+    const first = { leads: sampleLeads(db.heads.find((h) => h.department_id === d.id)?.user_id ?? null), events: [] };
+    localStorage.setItem(LEADS_KEY, JSON.stringify(first)); return first;
+  };
+  const leadMatch = (q: LeadQuery) => (l: Lead) => matchesLead(l, q, today(), addDays(today(), 7));
+  const leadName = (l: Lead) => l.name + (l.company ? ` · ${l.company}` : '');
+  const newLead = (l: LeadFields): Lead => ({ ...l, id: uid(), created_by: userId, created_at: now(), updated_at: now() });
+  const changeLead = (events: LeadEvent[], l: Lead, p: Partial<LeadFields>) => {
+    if (p.status && p.status !== l.status) {
+      events.push({ id: uid(), lead_id: l.id, activity: 'status', body: null, from_status: l.status, to_status: p.status, user_id: userId, created_at: now() });
+      if (p.status.startsWith('Contacted') && !p.first_contact && !l.first_contact) p = { ...p, first_contact: today() };
+    }
+    Object.assign(l, p, { updated_at: now() });
+  };
+  const saveLeads = (t: { leads: Lead[]; events: LeadEvent[] }, action: string, logged: Lead[], summary: string) => {
+    localStorage.setItem(LEADS_KEY, JSON.stringify(t));
+    if (logged.length) log(action, logged.length === 1 ? 'a lead' : 'leads', db.departments.find((x) => x.slug === 'lead-generation')!.id, summary);
+    save();
+  };
   const marketingId = () => db.departments.find((d) => d.slug === 'marketing')?.id ?? null;
   /** Mirrors can_see_social(): Kern, or the Marketing head (with a connected calendar). */
   const canSocial = () => !!db.social && (isAdmin() || (!!marketingId() && canAccess(marketingId()!)));
@@ -729,6 +758,45 @@ export function createDemoBackend(): Backend {
       if (!raw) localStorage.setItem(ENROLLEES_KEY, JSON.stringify(sheet));
       return { ...sheet, fetched_at: now() };
     },
+    async leads(q, page, size = LEADS_PER_PAGE) {
+      const rows = leadsDb().leads.filter(leadMatch(q)).sort(compareLeads(q.sort));
+      const pages = Math.max(1, Math.ceil(rows.length / size)), at = page > pages ? 1 : page;
+      return { rows: rows.slice((at - 1) * size, at * size), total: rows.length, page: at, pages };
+    },
+    ...demoCampaigns({ load: leadsDb, save: saveLeads, change: changeLead, match: leadMatch, user: () => userId }),
+    async leadCounts() {
+      const { leads } = leadsDb(), due = (d: LeadQuery['due']) => leads.filter(leadMatch({ ...ANY_LEAD, due: d })).length;
+      return { statuses: Object.fromEntries(LEAD_STATUSES.map((s) => [s, leads.filter((l) => l.status === s).length])), missing: leads.filter(contactMissing).length, overdue: due('overdue'), today: due('today'), week: due('week'), owners: [...new Set(leads.flatMap((l) => l.owner ?? []))] };
+    },
+    async lead(id) { const { leads, events } = leadsDb(), l = leads.find((x) => x.id === id); return l ? { lead: l, events: events.filter((e) => e.lead_id === id).reverse() } : null; },
+    async leadWithEmail(email) { return leadsDb().leads.find((l) => l.email === email.trim().toLowerCase()) ?? null; },
+    async addLead(l) { const t = leadsDb(), row = newLead(cleanLead(l)); t.leads.push(row); saveLeads(t, 'insert', [row], leadName(row)); return row; },
+    async updateLeads(which, patch) {
+      const t = leadsDb(), p = cleanLead(patch), hit = t.leads.filter(Array.isArray(which) ? (l) => which.includes(l.id) : leadMatch(which));
+      if (!hit.length) throw new Error('Nothing was changed. The lead may have been deleted.');
+      const said = new Set<string>();
+      for (const l of hit) {
+        if (p.status && p.status !== l.status) said.add(`status ${p.status}`);
+        if ('owner' in p && p.owner !== l.owner) said.add(p.owner ? `assigned to ${db.profiles.find((x) => x.id === p.owner)?.full_name}` : 'no longer assigned');
+        changeLead(t.events, l, p);
+      }
+      saveLeads(t, 'update', said.size ? hit : [], [hit.length === 1 ? leadName(hit[0]) : `${hit.length} leads`, ...said].join(', '));
+      return hit.length;
+    },
+    async deleteLead(id) { const t = leadsDb(), gone = t.leads.filter((l) => l.id === id); saveLeads({ leads: t.leads.filter((l) => l.id !== id), events: t.events.filter((e) => e.lead_id !== id) }, 'delete', gone, gone[0] ? leadName(gone[0]) : ''); },
+    async logLead(id, e) {
+      const t = leadsDb(), l = t.leads.find((x) => x.id === id); if (!l) throw new Error('This lead is no longer there.');
+      if (l.status !== e.seen.status || l.next_follow_up !== e.seen.next_follow_up) throw new Error(LEAD_CHANGED);
+      const moved = l.status !== e.status;
+      t.events.push({ id: uid(), lead_id: id, activity: e.activity, body: e.body.trim() || null, from_status: null, to_status: null, user_id: userId, created_at: now() });
+      changeLead(t.events, l, { status: e.status, next_follow_up: e.next_follow_up || null, ...(e.activity === 'note' || e.activity === 'reply' ? {} : { first_contact: l.first_contact ?? today() }) });
+      saveLeads(t, 'update', moved ? [l] : [], `${leadName(l)}, status ${e.status}`);
+    },
+    async deleteLeadEvent(id) { const t = leadsDb(); saveLeads({ ...t, events: t.events.filter((e) => e.id !== id || e.activity === 'status' || (e.user_id !== userId && !isAdmin())) }, 'delete', [], ''); },
+    async exportLeads(q) { return leadsDb().leads.filter(leadMatch(q)).sort(compareLeads(q.sort)); },
+    async leadKeysTaken(keys) { const have = new Set(leadsDb().leads.map(leadKey)); return keys.filter((k) => have.has(k)); },
+    async notionLeads() { throw new Error('Demo mode isn’t connected to Notion. Use a CSV file.'); },
+    async importLeads(rows, progress) { const t = leadsDb(), add = rows.map((r) => ({ ...newLead(r), created_at: r.created_at ?? now() })); t.leads.push(...add); saveLeads(t, 'insert', add, add.length === 1 ? leadName(add[0]) : `${add.length} leads`); progress(add.length); },
     async lessonPlan() {
       const d = db.departments.find((x) => x.slug === 'academy-coaching');
       if (!d || !canAccess(d.id)) throw new Error('You don’t have access to the Academy pages.');
@@ -759,6 +827,14 @@ export function createDemoBackend(): Backend {
       localStorage.setItem(LESSONS_KEY, JSON.stringify([...rows, r]));
       log('created', 'lesson', d!.id, `${lessonId} · ${custom.title}`); save();
       return { ...r };
+    },
+    async hiring<T>(r: HiringRequest | FormData) {
+      if (!isAdmin()) throw new Error('Only an admin can see the Applications pages.');
+      return demoHiring(r, me()!) as T;
+    },
+    async hiringFile(r) {
+      if (!isAdmin()) throw new Error('Only an admin can see the Applications pages.');
+      return new Blob([r.path === 'export' ? demoCsv() : 'Demo file: no real document here.'], { type: 'text/plain' });
     },
     async birthdays() {
       if (!isAdmin()) throw new Error('Only an admin can see the Human Resource pages.');
@@ -923,6 +999,7 @@ export function createDemoBackend(): Backend {
       demoSync(m.id); save();
       return null; // demo: no Google sign-in page
     },
+    async calendarFinish() { /* demo: calendarConnect connects instantly */ },
     async calendarList() { const m = me()!; return DEMO_CALENDARS(m.email.replace('@demo.local', '@gmail.com')); },
     async calendarChoose(calendarId) {
       const m = me()!; const c = db.calendarConnections.find((x) => x.user_id === m.id); if (!c) return deny();
@@ -986,4 +1063,4 @@ export function resolveLabel(label: string, profiles: Profile[]): Profile | unde
   return undefined;
 }
 
-export function resetDemo() { localStorage.removeItem(KEY); localStorage.removeItem(USER_KEY); localStorage.removeItem(ACADEMY_KEY); localStorage.removeItem(ENROLLEES_KEY); localStorage.removeItem(LESSONS_KEY); localStorage.removeItem(BIRTHDAYS_KEY); localStorage.removeItem(CLIENTS_KEY); localStorage.removeItem(EMPLOYEES_KEY); }
+export function resetDemo() { localStorage.removeItem(KEY); localStorage.removeItem(USER_KEY); localStorage.removeItem(ACADEMY_KEY); localStorage.removeItem(ENROLLEES_KEY); localStorage.removeItem(LESSONS_KEY); localStorage.removeItem(LEADS_KEY); localStorage.removeItem(CAMPAIGNS_KEY); localStorage.removeItem(BIRTHDAYS_KEY); localStorage.removeItem(CLIENTS_KEY); localStorage.removeItem(EMPLOYEES_KEY); }

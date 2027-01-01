@@ -128,6 +128,13 @@ export function nextLessonId(section: Section, lessons: Lesson[]) {
 }
 
 /** Stage label including any extra stages, e.g. "Start Here + Level Up". */
+/** One page of a list. A page past the end (after a filter or a status change) gives the last one. */
+export function pageOf<T>(list: T[], page: number, size: number): { rows: T[]; page: number; pages: number } {
+  const pages = Math.max(1, Math.ceil(list.length / size));
+  const at = Math.min(Math.max(1, page), pages);
+  return { rows: list.slice((at - 1) * size, at * size), page: at, pages };
+}
+
 export const stageLabel = (l: Lesson) => [l.stage, ...(l.alsoStages ?? [])].join(' + ');
 
 const clean = (s: unknown, max: number) => { const t = String(s ?? '').trim(); return t ? t.slice(0, max) : null; };

@@ -1,0 +1,11 @@
+*
+!package.json
+!package-lock.json
+!index.html
+!careers.html
+!tsconfig.json
+!vite.config.ts
+!public
+!src
+!supabase/functions
+!deploy/Caddyfile

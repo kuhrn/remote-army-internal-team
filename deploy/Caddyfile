@@ -1,0 +1,75 @@
+# DASHBOARD_SITE and HIRING_SITE are full addresses on the server (Caddy then gets the HTTPS certificates
+# by itself) and http://:8080 / http://:8081 on a local trial.
+(headers) {
+	header {
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		Referrer-Policy strict-origin-when-cross-origin
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+		-Server
+	}
+	@https protocol https
+	header @https Strict-Transport-Security "max-age=31536000"
+}
+
+{$DASHBOARD_SITE} {
+	import headers
+	encode zstd gzip
+
+	handle_path /auth/v1/* {
+		reverse_proxy auth:9999
+	}
+	handle_path /rest/v1/* {
+		reverse_proxy rest:3000
+	}
+	handle_path /functions/v1/* {
+		reverse_proxy functions:9000
+	}
+	handle /realtime/v1/* {
+		uri replace /realtime/v1 /socket 1
+		reverse_proxy realtime:4000 {
+			# Realtime reads its tenant from the first part of the host name.
+			header_up Host realtime-dev.supabase-realtime
+		}
+	}
+	handle /healthz {
+		respond "ok"
+	}
+	handle {
+		root * /srv
+		@assets path /assets/*
+		header @assets Cache-Control "public, max-age=31536000, immutable"
+		header /index.html Cache-Control "no-cache"
+		try_files {path} /index.html
+		file_server
+	}
+}
+
+{$HIRING_SITE} {
+	import headers
+	encode zstd gzip
+	# Server-to-server only; never from the internet.
+	handle /internal/* {
+		respond 404
+	}
+	# The public careers site (src/careers): careers page, application form, thank-you page and privacy notice.
+	@careers path / /apply /thank-you /privacy
+	handle @careers {
+		root * /srv
+		rewrite * /careers.html
+		header Cache-Control "no-cache"
+		file_server
+	}
+	handle /assets/* {
+		root * /srv
+		header Cache-Control "public, max-age=31536000, immutable"
+		file_server
+	}
+	# Everything else is the hiring app: the form's connection (/form-api) and its /admin address, which sends the team to the dashboard's sign-in.
+	handle {
+		request_body {
+			max_size 36MB
+		}
+		reverse_proxy hiring:8080
+	}
+}

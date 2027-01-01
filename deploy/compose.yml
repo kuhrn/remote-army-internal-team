@@ -1,0 +1,222 @@
+# Remote Army on one server: the internal team dashboard and the hiring app.
+# Start with deploy/up.sh (it picks the right settings). Settings live in deploy/.env, made by deploy/setup.sh.
+name: ${STACK_NAME:-remote-army}
+
+x-common: &common
+  restart: unless-stopped
+  logging: { driver: json-file, options: { max-size: 10m, max-file: "3" } }
+
+services:
+  # The only service open to the internet: serves the website, passes requests on, handles HTTPS.
+  web:
+    <<: *common
+    build:
+      context: ..
+      dockerfile: deploy/web.Dockerfile
+      args: { VITE_SUPABASE_URL: "${DASHBOARD_URL}", VITE_SUPABASE_ANON_KEY: "${ANON_KEY}" }
+    ports: ["80:80", "443:443", "443:443/udp"]
+    environment:
+      DASHBOARD_SITE: ${DASHBOARD_SITE}
+      HIRING_SITE: ${HIRING_SITE}
+    volumes: ["caddy-data:/data", "caddy-config:/config"]
+    networks: { default: { aliases: ["${DASHBOARD_HOST}"] } }
+    depends_on: { hiring: { condition: service_started }, rest: { condition: service_started } }
+    healthcheck: { test: ["CMD", "wget", "-qO-", "http://127.0.0.1:2019/config/"], interval: 30s, timeout: 5s, retries: 3 }
+
+  # ---------- dashboard ----------
+  db:
+    <<: *common
+    image: supabase/postgres:17.6.1.136
+    command: ["postgres", "-c", "config_file=/etc/postgresql/postgresql.conf", "-c", "log_min_messages=fatal"]
+    environment:
+      POSTGRES_HOST: /var/run/postgresql
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: postgres
+      PGDATABASE: postgres
+      JWT_EXP: "3600"
+    volumes:
+      - ./db/roles.sql:/docker-entrypoint-initdb.d/init-scripts/99-roles.sql:ro
+      - ./db/realtime.sql:/docker-entrypoint-initdb.d/migrations/99-realtime.sql:ro
+      - db-data:/var/lib/postgresql/data
+      - db-config:/etc/postgresql-custom
+    healthcheck: { test: ["CMD", "pg_isready", "-U", "postgres", "-h", "localhost"], interval: 5s, timeout: 5s, retries: 20 }
+
+  auth:
+    <<: *common
+    image: supabase/gotrue:v2.200.0
+    depends_on: { db: { condition: service_healthy } }
+    environment:
+      GOTRUE_API_HOST: 0.0.0.0
+      GOTRUE_API_PORT: "9999"
+      API_EXTERNAL_URL: ${DASHBOARD_URL}/auth/v1
+      GOTRUE_DB_DRIVER: postgres
+      GOTRUE_DB_DATABASE_URL: postgres://supabase_auth_admin:${POSTGRES_PASSWORD}@db:5432/postgres
+      GOTRUE_SITE_URL: ${DASHBOARD_URL}
+      GOTRUE_URI_ALLOW_LIST: ${DASHBOARD_URL},${DASHBOARD_URL}/
+      GOTRUE_DISABLE_SIGNUP: "true" # invited people only
+      GOTRUE_JWT_ADMIN_ROLES: service_role
+      GOTRUE_JWT_AUD: authenticated
+      GOTRUE_JWT_DEFAULT_GROUP_NAME: authenticated
+      GOTRUE_JWT_EXP: "3600"
+      GOTRUE_JWT_SECRET: ${JWT_SECRET}
+      GOTRUE_JWT_ISSUER: ${DASHBOARD_URL}/auth/v1
+      GOTRUE_EXTERNAL_EMAIL_ENABLED: "true"
+      GOTRUE_MAILER_AUTOCONFIRM: "false"
+      GOTRUE_MAILER_URLPATHS_INVITE: /auth/v1/verify
+      GOTRUE_MAILER_URLPATHS_CONFIRMATION: /auth/v1/verify
+      GOTRUE_MAILER_URLPATHS_RECOVERY: /auth/v1/verify
+      GOTRUE_MAILER_URLPATHS_EMAIL_CHANGE: /auth/v1/verify
+      GOTRUE_RATE_LIMIT_EMAIL_SENT: "60"
+      GOTRUE_SMTP_HOST: ${SMTP_HOST}
+      GOTRUE_SMTP_PORT: ${SMTP_PORT}
+      GOTRUE_SMTP_USER: ${SMTP_USER}
+      GOTRUE_SMTP_PASS: ${SMTP_PASS}
+      GOTRUE_SMTP_ADMIN_EMAIL: ${SMTP_FROM}
+      GOTRUE_SMTP_SENDER_NAME: Remote Army
+      GOTRUE_EXTERNAL_GOOGLE_ENABLED: ${GOOGLE_SIGN_IN}
+      GOTRUE_EXTERNAL_GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID}
+      GOTRUE_EXTERNAL_GOOGLE_SECRET: ${GOOGLE_CLIENT_SECRET}
+      GOTRUE_EXTERNAL_GOOGLE_REDIRECT_URI: ${DASHBOARD_URL}/auth/v1/callback
+    healthcheck: { test: ["CMD", "wget", "-q", "--spider", "http://localhost:9999/health"], interval: 5s, timeout: 5s, retries: 20 }
+
+  # Runs new files from supabase/migrations once each, then stops.
+  migrate:
+    image: supabase/postgres:17.6.1.136
+    depends_on: { db: { condition: service_healthy }, auth: { condition: service_healthy } }
+    entrypoint: ["bash", "/deploy/migrate.sh"]
+    environment: { PGHOST: db, PGUSER: postgres, PGDATABASE: postgres, PGPASSWORD: "${POSTGRES_PASSWORD}", CRON_SECRET: "${CRON_SECRET}" }
+    volumes: ["../supabase/migrations:/migrations:ro", "./migrate.sh:/deploy/migrate.sh:ro", "./db/jobs.sql:/deploy/jobs.sql:ro"]
+    restart: "no"
+
+  rest:
+    <<: *common
+    image: postgrest/postgrest:v14.18
+    depends_on: { migrate: { condition: service_completed_successfully } }
+    environment:
+      PGRST_DB_URI: postgres://authenticator:${POSTGRES_PASSWORD}@db:5432/postgres
+      PGRST_DB_SCHEMAS: public
+      PGRST_DB_MAX_ROWS: "1000"
+      PGRST_DB_ANON_ROLE: anon
+      PGRST_JWT_SECRET: ${JWT_SECRET}
+      PGRST_ADMIN_SERVER_PORT: "3001"
+      PGRST_ADMIN_SERVER_HOST: localhost
+    healthcheck: { test: ["CMD", "postgrest", "--ready"], interval: 10s, timeout: 5s, retries: 10 }
+
+  realtime:
+    <<: *common
+    image: supabase/realtime:v2.190.20
+    depends_on: { migrate: { condition: service_completed_successfully } }
+    environment:
+      PORT: "4000"
+      DB_HOST: db
+      DB_PORT: "5432"
+      DB_USER: supabase_admin
+      DB_PASSWORD: ${POSTGRES_PASSWORD}
+      DB_NAME: postgres
+      DB_AFTER_CONNECT_QUERY: SET search_path TO _realtime
+      DB_ENC_KEY: ${REALTIME_ENC_KEY}
+      API_JWT_SECRET: ${JWT_SECRET}
+      METRICS_JWT_SECRET: ${JWT_SECRET}
+      SECRET_KEY_BASE: ${SECRET_KEY_BASE}
+      RELEASE_COOKIE: ${REALTIME_COOKIE}
+      ERL_AFLAGS: -proto_dist inet_tcp
+      GEN_RPC_SOCKET_IP: 127.0.0.1
+      CLUSTER_STRATEGIES: ""
+      RLIMIT_NOFILE: "10000"
+      APP_NAME: realtime
+      SEED_SELF_HOST: "true"
+      RUN_JANITOR: "true"
+      DISABLE_HEALTHCHECK_LOGGING: "true"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sSfL --head -o /dev/null -H 'Authorization: Bearer ${ANON_KEY}' http://localhost:4000/api/tenants/realtime-dev/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+  functions:
+    <<: *common
+    image: supabase/edge-runtime:v1.82.0
+    depends_on: { migrate: { condition: service_completed_successfully } }
+    command: ["start", "--main-service", "/home/deno/main"]
+    volumes: ["../supabase/functions:/home/deno/functions:ro", "./functions-main:/home/deno/main:ro", "deno-cache:/root/.cache/deno"]
+    environment:
+      SUPABASE_URL: ${FUNCTIONS_API_URL}
+      SUPABASE_ANON_KEY: ${ANON_KEY}
+      SUPABASE_SERVICE_ROLE_KEY: ${SERVICE_ROLE_KEY}
+      APP_URL: ${DASHBOARD_URL}
+      CRON_SECRET: ${CRON_SECRET}
+      CALENDAR_STATE_SECRET: ${CALENDAR_STATE_SECRET}
+      SOCIAL_STATE_SECRET: ${SOCIAL_STATE_SECRET}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET}
+      HIRING_API_URL: http://hiring:8080
+      HIRING_API_TOKEN: ${HIRING_API_TOKEN}
+    env_file: [{ path: ./connections.env, required: false }] # Notion, Google Sheets and social keys
+    healthcheck: { test: ["CMD-SHELL", "timeout 1 bash -c '</dev/tcp/127.0.0.1/9000'"], interval: 10s, timeout: 5s, retries: 10 }
+
+  # ---------- hiring app ----------
+  hiring:
+    <<: *common
+    build: ../apps/hiring
+    depends_on: { hiring-db: { condition: service_healthy } }
+    environment: &hiring-env
+      APP_NAME: Remote Army PH
+      APP_ENV: ${APP_ENV}
+      APP_KEY: ${HIRING_APP_KEY}
+      APP_DEBUG: "false"
+      APP_URL: ${HIRING_URL}
+      FRONTEND_URL: ${HIRING_URL}
+      TEAM_LOGIN_URL: ${DASHBOARD_URL}/#applications
+      APP_TIMEZONE: Asia/Manila
+      TRUSTED_PROXIES: REMOTE_ADDR
+      LOG_CHANNEL: stderr
+      LOG_LEVEL: warning
+      DB_CONNECTION: mysql
+      DB_HOST: hiring-db
+      DB_PORT: "3306"
+      DB_DATABASE: hiring
+      DB_USERNAME: hiring
+      DB_PASSWORD: ${HIRING_DB_PASSWORD}
+      DB_TIMEZONE: "+08:00"
+      SESSION_DRIVER: database
+      SESSION_SECURE_COOKIE: ${SECURE_COOKIES}
+      SESSION_HTTP_ONLY: "true"
+      SESSION_SAME_SITE: lax
+      CACHE_STORE: database
+      QUEUE_CONNECTION: sync
+      FILESYSTEM_DISK: local
+      BROADCAST_CONNECTION: log
+      MAIL_MAILER: ${HIRING_MAIL_MAILER}
+      MAIL_HOST: ${HIRING_MAIL_HOST}
+      MAIL_PORT: ${HIRING_MAIL_PORT}
+      MAIL_USERNAME: ${HIRING_MAIL_USERNAME}
+      MAIL_PASSWORD: ${HIRING_MAIL_PASSWORD}
+      MAIL_FROM_ADDRESS: support@remotearmyph.com
+      MAIL_FROM_NAME: Remote Army PH Hiring Team
+      APPLICATION_RECEIPT_EMAIL_ENABLED: "true"
+      DASHBOARD_API_TOKEN: ${HIRING_API_TOKEN}
+      RUN_MIGRATIONS: "true"
+    volumes: ["hiring-uploads:/var/www/html/storage/app/private"]
+
+  hiring-db:
+    <<: *common
+    image: mysql:8.4
+    command: ["--innodb-buffer-pool-size=128M", "--performance-schema=OFF"]
+    environment:
+      MYSQL_DATABASE: hiring
+      MYSQL_USER: hiring
+      MYSQL_PASSWORD: ${HIRING_DB_PASSWORD}
+      MYSQL_ROOT_PASSWORD: ${HIRING_DB_ROOT_PASSWORD}
+    volumes: ["hiring-db-data:/var/lib/mysql"]
+    healthcheck: { test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uhiring -p$$MYSQL_PASSWORD --silent"], interval: 5s, timeout: 5s, retries: 30 }
+
+volumes:
+  db-data:
+  db-config:
+  deno-cache:
+  hiring-db-data:
+  hiring-uploads:
+  caddy-data:
+  caddy-config:

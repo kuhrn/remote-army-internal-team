@@ -1,0 +1,17 @@
+/* The applicant email shown inside the dashboard. Same look as apps/hiring/resources/views/components/email-card.blade.php; always light, like the email. */
+.hiring-email { max-width: 600px; margin-inline: auto; border: 1px solid #dcddd3; border-top: 4px solid #4b5524; background: #fff; color: #272a10; font: 500 15px/1.65 Montserrat, 'Segoe UI', Helvetica, Arial, sans-serif; overflow-wrap: anywhere; }
+.hiring-email-head { display: flex; align-items: center; gap: 14px; padding: 20px 32px; border-bottom: 1px solid #dcddd3; line-height: 1.35; font-size: 13px; color: #55584a; }
+.hiring-email-head strong { display: block; font-size: 17px; font-weight: 700; color: #272a10; }
+.hiring-email-main { padding: 28px 32px 32px; }
+.hiring-email-main h3 { margin: 0; font: 700 24px/1.3 Montserrat, 'Segoe UI', Helvetica, Arial, sans-serif; letter-spacing: -0.01em; color: #272a10; }
+.hiring-email-ref { margin-top: 6px; font-size: 13px; color: #55584a; }
+.hiring-email-body { margin-top: 20px; }
+.hiring-email-body a { color: #4b531e; font-weight: 600; text-decoration: underline; }
+.hiring-email-note { margin-top: 24px; padding-top: 16px; border-top: 1px solid #dcddd3; color: #55584a; font-size: 13px; }
+.hiring-email-foot { padding: 24px 32px; background: #1c1f0e; color: #d3d5c6; font-size: 13px; line-height: 1.6; }
+.hiring-email-foot strong { display: block; font-size: 14px; color: #fff; }
+.hiring-email-foot nav { display: flex; flex-wrap: wrap; gap: 4px 18px; margin-top: 12px; }
+.hiring-email-foot a { color: #fff; text-decoration: underline; }
+.hiring-email textarea { display: block; width: 100%; min-height: 220px; field-sizing: content; padding: 12px 14px; border: 1px dashed #b8c4a4; border-radius: 6px; background: #fbfcf8; color: inherit; font: inherit; }
+.hiring-email textarea:focus { outline: 2px solid #4b5524; outline-offset: 2px; border-style: solid; background: #fff; box-shadow: none; }
+@media (max-width: 600px) { .hiring-email-head, .hiring-email-main, .hiring-email-foot { padding-inline: 20px; } }

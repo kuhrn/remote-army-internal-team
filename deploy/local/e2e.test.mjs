@@ -7,7 +7,7 @@ import { ANY_LEAD, leadFilter, leadTarget, matchesLead } from '../../src/lib/lea
 
 const env = Object.fromEntries(readFileSync(new URL('../.env', import.meta.url), 'utf8').split('\n').filter((l) => /^[A-Z_]+=/.test(l)).map((l) => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1)]));
 assert.equal(env.MODE, 'local', 'local stack only');
-const URL_ = env.DASHBOARD_URL, HIRE = env.HIRING_URL, MAIL = 'http://localhost:8025';
+const URL_ = env.DASHBOARD_URL, HIRE = env.HIRING_URL, MAIL = 'http://localhost:8035';
 let passed = 0; const ok = (c, m) => { assert.ok(c, m); passed++; console.log('  ✓', m); };
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const until = async (fn, ms = 15000) => { const end = Date.now() + ms; for (;;) { const v = await fn(); if (v) return v; if (Date.now() > end) return null; await wait(300); } };
@@ -133,8 +133,10 @@ for (const [fn, body] of [['hr', { action: 'clients' }], ['academy', { action: '
 ok((await call(anon, 'leads', { key: 'x' })).status === 401 && (await call(mark, 'leads', { key: 'x' })).status === 400, 'reading leads from Notion needs a sign-in and a real key');
 const cron = (s) => fetch(`${URL_}/functions/v1/social`, { method: 'POST', headers: { 'x-cron-secret': s }, body: '{"action":"sync_all"}' });
 ok((await cron('wrong')).status === 403 && (await cron(env.CRON_SECRET)).ok, 'timed jobs need the right secret');
-const inv = await call(kern, 'admin-users', { action: 'invite', email: 'new@remotearmy.test', full_name: 'New Person', department_ids: [mkt] });
-ok(inv.data?.ok && await until(async () => (await (await fetch(`${MAIL}/api/v1/search?query=${encodeURIComponent('to:new@remotearmy.test')}`)).json()).messages_count > 0), 'Kern’s invite reaches the new person’s inbox');
+const guest = `invite-${Date.now()}@remotearmy.test`; // someone new each time: an invite is only emailed once per person
+const inv = await call(kern, 'admin-users', { action: 'invite', email: guest, full_name: 'New Person', department_ids: [mkt] });
+try { ok(inv.data?.ok && await until(async () => (await (await fetch(`${MAIL}/api/v1/search?query=${encodeURIComponent(`to:${guest}`)}`)).json()).messages_count > 0), 'Kern’s invite reaches the new person’s inbox'); }
+finally { if (inv.data?.user_id) assert.ifError((await createClient(URL_, env.SERVICE_ROLE_KEY, { auth: { persistSession: false } }).auth.admin.deleteUser(inv.data.user_id)).error); }
 
 console.log('Applications tab');
 const hire = async (body) => { const r = await call(kern, 'hiring', body); assert.equal(r.status, 200, `${body.path ?? 'form'}: ${r.msg}`); return r.data; };

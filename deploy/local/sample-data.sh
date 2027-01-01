@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Local trial only: made-up staff, tasks and applicants. Sign in as kern@remotearmy.test; the email arrives at http://localhost:8025
+# Local trial only: made-up staff, tasks and applicants. Sign in as kern@remotearmy.test; the email arrives at http://localhost:8035
 . "$(dirname "$0")/../lib.sh"
 [ "$MODE" = local ] || { echo "Sample data is for a local trial only."; exit 1; }
 u=$(setting DASHBOARD_URL) key=$(setting SERVICE_ROLE_KEY)

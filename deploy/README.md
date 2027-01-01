@@ -22,7 +22,7 @@ deploy/local/sample-data.sh      # made-up people, tasks and applicants
 deploy/test.sh e2e               # every test, plus a check of the running system
 ```
 
-Dashboard http://localhost:8080 (sign in as `kern@remotearmy.test`), hiring http://localhost:8081, and every email at http://localhost:8025. Nothing is sent to real people.
+Dashboard http://localhost:8080 (sign in as `kern@remotearmy.test`), hiring http://localhost:8081, and every email at http://localhost:8035. Nothing is sent to real people.
 
 Stop with `docker compose -p remote-army-local stop`. For a quick look without Docker, `npm run dev` still runs the demo.
 

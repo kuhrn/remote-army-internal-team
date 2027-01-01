@@ -4,4 +4,4 @@
 dc up -d --build --remove-orphans --wait --wait-timeout 300 "$@"
 echo "Dashboard: $(setting DASHBOARD_URL)"
 echo "Hiring:    $(setting HIRING_URL)"
-if [ "$MODE" = local ]; then echo "Emails:    http://localhost:8025"; fi
+if [ "$MODE" = local ]; then echo "Emails:    http://localhost:8035"; fi
